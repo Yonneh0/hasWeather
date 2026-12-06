@@ -262,17 +262,24 @@ function pruneRadarCache() {
 // Clear all radar image/capabilities caches (user preference key
 // 'hasw_radar_overlay' — the selected overlay — is preserved).
 // Used by the manual refresh button so ⟳ truly re-fetches radar tiles.
+// Returns a Map of removed entries (key → raw value) so the caller can
+// restore them if the refresh ends up fetching nothing.
 function clearRadarCaches() {
+  const removed = new Map();
   try {
     const toRemove = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key) continue;
       if (key === 'hasw_radar_overlay') continue; // user preference — keep
-      if (key.startsWith('hasw_radar_')) toRemove.push(key);
+      if (key.startsWith('hasw_radar_')) {
+        toRemove.push(key);
+        removed.set(key, localStorage.getItem(key));
+      }
     }
     toRemove.forEach(k => localStorage.removeItem(k));
   } catch { /* ignore */ }
+  return removed;
 }
 
 // Legacy: keep fetchCurrentRadarImage for backward compat — uses 'base' layer

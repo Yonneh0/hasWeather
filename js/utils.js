@@ -794,12 +794,24 @@ async function refresh() {
   // hasW_nwsActive, hasW_donkeyHighScore, donkeySoundEnabled) and survive.
   // Rate limiters (NWS 1 req/s, AQI 1 req/s, Nominatim 1 req/s) keep the
   // resulting burst within API policy.
+  // Snapshot first: if the re-fetch ends up with nothing (e.g. the user just
+  // went offline), restore the previous cache instead of an empty grid.
+  const cacheBackup = DataCache.snapshotAll();
+  const radarBackup = (typeof clearRadarCaches === 'function') ? clearRadarCaches() : new Map();
   DataCache.invalidateAll();
-  clearRadarCaches();
   _nearbyCache = null;
   _nearbyCacheTime = 0;
 
   await run();
+
+  if (weatherData.length === 0 && cacheBackup.size > 0) {
+    console.warn('[Refresh] Re-fetch produced no data — restoring previous cache');
+    DataCache.restoreAll(cacheBackup);
+    for (const [k, v] of radarBackup) {
+      try { localStorage.setItem(k, v); } catch { /* ignore */ }
+    }
+    await run(true);
+  }
 
   if (btn) {
     btn.classList.remove('spinning');

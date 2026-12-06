@@ -324,4 +324,25 @@ const DataCache = {
     }
   },
 
+  // Snapshot every cache entry (key → raw JSON) before a wipe, so a refresh
+  // that ends up fetching nothing (e.g. user went offline) can restore the
+  // previous data instead of rendering an empty grid.
+  snapshotAll() {
+    const snap = new Map();
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('hasw_cache_')) snap.set(k, localStorage.getItem(k));
+      }
+    } catch { /* ignore */ }
+    return snap;
+  },
+
+  // Restore a snapshot taken by snapshotAll() (values written as-is).
+  restoreAll(snap) {
+    try {
+      for (const [k, v] of snap) localStorage.setItem(k, v);
+    } catch { /* ignore */ }
+  },
+
 };
