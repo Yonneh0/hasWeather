@@ -436,6 +436,11 @@ function startIpLocationRefresh() {
       DataCache.invalidate('ip_location');
       DataCache.invalidate('ip_address');
       userLocation = null;
+      // Recover immediately: with userLocation null, the background refresh
+      // tick and the geolocation check both skip, so without this the app
+      // would stay stuck until the user manually hits refresh. run() itself
+      // re-resolves the location (cache → geolocation → IP → default).
+      run(false).catch(err => console.warn('[Location] Recovery run failed:', err));
     }
     // Recalculate interval based on current elapsed time after each validation
     const newElapsed = getIpLocationElapsed();
@@ -525,6 +530,10 @@ function startGeolocationRefresh() {
       // Re-fetch weather data for the new location
       DataCache.invalidate('ip_location');
       DataCache.invalidate('ip_address');
+      // checkGeolocationChange() already updated userLocation and invalidated
+      // the affected caches — refresh now instead of waiting for the next
+      // background tick (run() is guarded against concurrent full runs).
+      run(false).catch(err => console.warn('[Geolocation] Recovery run failed:', err));
     }
     // Recalculate interval based on current elapsed time after each check
     const newElapsed = getLocationElapsed();
@@ -743,15 +752,11 @@ function startBackgroundRefresh() {
       _lastRefreshCityCount = weatherData.length;
     }
 
-    for (const city of weatherData) {
-      if (city.latitude != null && city.longitude != null) {
-        DataCache.invalidate(weatherAqiCacheKey(city.latitude, city.longitude));
-        DataCache.invalidate(weatherCacheKey(city.latitude, city.longitude));
-        DataCache.invalidate(aqiCacheKey(city.latitude, city.longitude));
-      }
-    }
-
-    // Pass true to indicate this is a background refresh (won't block full refresh)
+    // No blanket cache invalidation here: run() is cache-aware per source
+    // (weatherAqi, NWS point/current/hourly, nearby) and only re-fetches
+    // entries whose TTL has actually expired. Invalidating everything — as
+    // this used to do — discarded still-fresh data and forced unnecessary
+    // API calls on every tick.
     run(true);
   }, interval);
 }
