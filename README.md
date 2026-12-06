@@ -184,19 +184,32 @@ All API responses are cached in `localStorage` with type-specific TTLs and LRU e
 
 | Data Type        | TTL       | Cache Key Pattern                    |
 |------------------|-----------|--------------------------------------|
-| Weather          | 15 min    | `hasw_cache_weather_X_Y`            |
-| Air Quality      | 15 min    | `hasw_cache_airQuality_X_Y`         |
-| Geocoding        | 24 hours  | `hasw_cache_geocode_X`              |
-| Nearby Cities    | 10 min    | `hasw_cache_nearby_X_Y`             |
-| IP Location      | 24 hours  | `hasw_cache_ip_location`            |
-| NWS Point        | 15 min    | `hasw_cache_nws_point_X_Y`          |
-| NWS Gridpoint    | 15 min    | `hasw_cache_nws_grid_WFO_X_Y_type`  |
-| NWS City Data    | 15 min    | `hasw_cache_nws_X_Y`                |
-| NWS Observation  | 15 min    | `hasw_cache_nws_obs_STATION_ID`     |
-| NWS Alerts       | 10 min    | `hasw_cache_nws_alerts_ZONE_ID`     |
-| NWS Zone Forecast| 15 min    | `hasw_cache_nws_zoneforecast_ZONE`  |
+| Weather + AQI    | 15 min    | `hasw_cache_weatherAqi_X_Y`          |
+| Weather (legacy) | 15 min    | `hasw_cache_weather_X_Y`             |
+| Air Quality (legacy) | 15 min | `hasw_cache_airQuality_X_Y`        |
+| Geocoding        | 24 hours  | `hasw_cache_geocode_X`               |
+| Nearby Cities    | 15 min    | `hasw_cache_nearby_X_Y`              |
+| Geolocation      | 24 hours  | `hasw_cache_geolocation`             |
+| IP Location      | 24 hours  | `hasw_cache_ip_location`             |
+| IP Address       | 24 hours  | `hasw_cache_ip_address`              |
+| NWS Point        | 15 min    | `hasw_cache_nws_point_X_Y`           |
+| NWS Gridpoint    | 5–10 min  | `hasw_cache_nws_grid_WFO_X_Y_type`   |
+| NWS City Data    | 15 min    | `hasw_cache_nws_X_Y`                 |
+| NWS Observation  | 5 min     | `hasw_cache_nws_obs_STATION_ID`      |
+| NWS Alerts       | 2 min     | `hasw_cache_nws_alerts_ZONE_ID`      |
+| NWS Zone Forecast| 10 min    | `hasw_cache_nws_zoneforecast_ZONE`   |
+| Radar image      | 5 min     | `hasw_radar_overlay_{layer}_{lat}_{lon}` |
+| WMS capabilities | 50 min    | `hasw_radar_capabilities`            |
 
 **Note:** Weather and AQI data now use a **consolidated cache key** (`weatherAqi_X_Y`) — they share the same TTL and are always fetched together, eliminating cache type conflicts. Legacy separate keys (`weather_X_Y` and `airQuality_X_Y`) remain for backward compatibility.
+
+### Refresh Semantics
+
+- **Page refresh is a no-op when cache is fresh.** If localStorage holds an unexpired user location (geolocation or IP), the nearby-cities list for it, and at least one weather/AQI entry, the app skips the connectivity probe and renders entirely from cache — zero API calls until entries pass their TTL.
+- **Per-source freshness.** Every fetch path checks the cache first and only re-requests entries whose TTL has expired. Background refresh ticks re-run the same cache-aware pipeline; they never bulk-invalidate still-fresh data.
+- **Manual ⟳ refresh is explicit.** The header refresh button clears all cached API data (weather, AQI, NWS, geocoding, IP location, radar images) so it genuinely re-fetches. User preferences (unit, radar overlay choice, NWS toggles, game high score) are preserved.
+- **Connectivity probes are non-metered.** Reachability checks use Google's favicon and Apple's captive-portal detector (opaque `no-cors` requests) — never a data API — and are skipped entirely when a fresh cache snapshot exists.
+- **Rate limits honored.** NWS: 1 req/s with burst of 3, exponential backoff on 429/400 (weather.gov signals rate-limit exhaustion with HTTP 400). Open-Meteo AQI: 1 req/s with burst of 3, 429 backoff. Nominatim: ≥1.1 s between requests (OSM usage policy: max 1 req/s). Open-Meteo forecast requests are batched into one call per refresh cycle. Empty Nominatim results are negatively cached (15 min) so remote areas don't re-query on every load.
 
 ### Cross-Source Data Model
 
@@ -243,9 +256,9 @@ Additional layers may be discovered via WMS GetCapabilities and added to the com
 
 ### Radar Cache Architecture
 
-Each radar overlay is cached independently in `localStorage` with a 5-minute TTL. The cache key pattern is `hasw_radar_overlay_{layerName}_{lat}_{lon}`. A separate GetCapabilities cache (`hasw_radar_capabilities_{lat}_{lon}`) stores discovered layer metadata for up to 50 minutes.
+Each radar overlay is cached independently in `localStorage` with a 5-minute TTL. The cache key pattern is `hasw_radar_overlay_{layerName}_{lat}_{lon}`. The cache is pruned on every write to keep at most 8 overlay images (each is a 512×512 PNG data URL), protecting the ~5 MB localStorage quota. GetCapabilities metadata is cached globally under `hasw_radar_capabilities` (it describes the WMS server, not a location) for up to 50 minutes and is only fetched when the user first interacts with the overlay combo box — never on page load.
 
-Background radar updates use the shortest TTL from all city data (weather, AQI, NWS, and the active radar overlay) to determine the refresh interval — radar images are updated at approximately 80% of their TTL to ensure fresh data.
+Background radar updates use the shortest TTL from all city data (weather, AQI, NWS, and the active radar overlay) to determine the refresh interval — radar images are updated at approximately 80% of their TTL to ensure fresh data. Cached images within their TTL are always served without a network request.
 
 ### NWS Toggle State Persistence
 
@@ -258,8 +271,8 @@ Additional `localStorage` keys used by the app:
 | `hasW_maxCities`        | User-configured max city count (default: 6) |
 | `hasW_donkeyHighScore`  | Donkey Runner minigame high score         |
 | `hasW_nwsActive`          | Per-city NWS toggle state persistence       |
-| `hasw_radar_overlay_*`    | Cached radar overlay images (5min TTL)      |
-| `hasw_radar_capabilities_*`| WMS GetCapabilities layer metadata (50min)  |
+| `hasw_radar_overlay_*`    | Cached radar overlay images (5min TTL, max 8)      |
+| `hasw_radar_capabilities` | WMS GetCapabilities layer metadata (50min)          |
 | `hasw_radar_overlay`      | Currently selected overlay key (e.g., "qcd-composite") |
 
 Clear all cached data via browser dev tools → Application → Local Storage → remove keys starting with `hasw_cache_`, `hasw_lru_`, or `hasW_`.
