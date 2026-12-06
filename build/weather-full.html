@@ -6604,10 +6604,13 @@ async function fetchRadarFrameFromWms(lat, lon, layer, timeIso) {
 // Key granularity is ~1.1 km (COORD_ROUND_PRECISION), matching cache.js. The
 // old 4-decimal keys minted a brand new entry every time the GPS jittered a
 // few metres, which is what drove the storage blowouts this budget now caps.
+// The render size is part of the key so that bumping RADAR_RENDER_SIZE
+// alone invalidates every stored frame instead of serving old-resolution
+// pixels under a new-resolution key.
 function getRadarOverlayCacheKey(lat, lon, layer) {
   const la = (Math.round(lat * COORD_ROUND_PRECISION) / COORD_ROUND_PRECISION).toFixed(2);
   const lo = (Math.round(lon * COORD_ROUND_PRECISION) / COORD_ROUND_PRECISION).toFixed(2);
-  return `hasw_radar2_${layer}_${la}_${lo}`;
+  return `hasw_radar2_${RADAR_RENDER_SIZE}_${layer}_${la}_${lo}`;
 }
 
 /**
@@ -7464,19 +7467,19 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
     const strength = Math.max(0, Math.min(1, opts.strength));
     if (strength === 0) return data;
 
-    const n = w * h;
-    const grad = new Float32Array(n);
-    const blur = new Float32Array(data.length);
-
-    // Gradient magnitude: worst single-channel step to any of the 4 neighbours.
+    // Gradient and blend in one sweep. The 3×3 blur is evaluated *only* for
+    // pixels that actually sit on a boundary; interiors copy straight through.
+    // Evaluating it everywhere cost ~36 extra loads per pixel over the whole
+    // tile, which dominated the frame-ingest cost at 1024².
+    const out = new Uint8ClampedArray(data.length);
     for (let y = 0; y < h; y++) {
-      const row = y * w;
       const up = (y > 0 ? y - 1 : 0) * w;
       const dn = (y < h - 1 ? y + 1 : h - 1) * w;
+      const yc = y * w;
       for (let x = 0; x < w; x++) {
-        const lf = row + (x > 0 ? x - 1 : 0);
-        const rt = row + (x < w - 1 ? x + 1 : w - 1);
-        const i = (row + x) * 4;
+        const lf = yc + (x > 0 ? x - 1 : 0);
+        const rt = yc + (x < w - 1 ? x + 1 : w - 1);
+        const i = (yc + x) * 4;
         let m = 0;
         for (let c = 0; c < 4; c++) {
           const v = data[i + c];
@@ -7485,44 +7488,23 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
           d = v - data[(up + x) * 4 + c]; if (d < 0) d = -d; if (d > m) m = d;
           d = v - data[(dn + x) * 4 + c]; if (d < 0) d = -d; if (d > m) m = d;
         }
-        grad[row + x] = m;
-      }
-    }
-
-    // 3×3 binomial blur of the denoised tile (the AA source).
-    for (let y = 0; y < h; y++) {
-      const yp = (y > 0 ? y - 1 : 0) * w;
-      const ym = (y < h - 1 ? y + 1 : h - 1) * w;
-      const yc = y * w;
-      for (let x = 0; x < w; x++) {
-        const xp = (x > 0 ? x - 1 : 0);
-        const xm = (x < w - 1 ? x + 1 : w - 1);
-        const o = (yc + x) * 4;
+        let t = (m - t0) / span;
+        if (t <= 0) {
+          out[i] = data[i]; out[i + 1] = data[i + 1]; out[i + 2] = data[i + 2]; out[i + 3] = data[i + 3];
+          continue;
+        }
+        if (t > 1) t = 1;
+        t *= strength;
+        const xp = x > 0 ? x - 1 : 0;
+        const xm = x < w - 1 ? x + 1 : w - 1;
         for (let c = 0; c < 4; c++) {
           const s =
-            data[(yp + xp) * 4 + c] + data[(yp + x) * 4 + c] * 2 + data[(yp + xm) * 4 + c] +
-            data[(yc + xp) * 4 + c] * 2 + data[o + c] * 4 + data[(yc + xm) * 4 + c] * 2 +
-            data[(ym + xp) * 4 + c] + data[(ym + x) * 4 + c] * 2 + data[(ym + xm) * 4 + c];
-          blur[o + c] = s / 16;
+            data[(up + xp) * 4 + c] + data[(up + x) * 4 + c] * 2 + data[(up + xm) * 4 + c] +
+            data[(yc + xp) * 4 + c] * 2 + data[i + c] * 4 + data[(yc + xm) * 4 + c] * 2 +
+            data[(dn + xp) * 4 + c] + data[(dn + x) * 4 + c] * 2 + data[(dn + xm) * 4 + c];
+          out[i + c] = data[i + c] + (s / 16 - data[i + c]) * t;
         }
       }
-    }
-
-    const out = new Uint8ClampedArray(data.length);
-    for (let p = 0; p < n; p++) {
-      let t = (grad[p] - t0) / span;
-      if (t <= 0) {
-        const i = p * 4;
-        out[i] = data[i]; out[i + 1] = data[i + 1]; out[i + 2] = data[i + 2]; out[i + 3] = data[i + 3];
-        continue;
-      }
-      if (t > 1) t = 1;
-      t *= strength;
-      const i = p * 4;
-      out[i] = data[i] + (blur[i] - data[i]) * t;
-      out[i + 1] = data[i + 1] + (blur[i + 1] - data[i + 1]) * t;
-      out[i + 2] = data[i + 2] + (blur[i + 2] - data[i + 2]) * t;
-      out[i + 3] = data[i + 3] + (blur[i + 3] - data[i + 3]) * t;
     }
     return out;
   }
