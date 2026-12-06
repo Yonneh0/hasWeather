@@ -123,7 +123,7 @@ function isDaytime(hour, sunrise, sunset) {
 }
 
 // — Location —
-// Pending promise to prevent concurrent fetches (similar pattern to _nwsBoundsCache)
+// Pending promise to prevent concurrent fetches
 let _locationPendingPromise = null;
 // Timers for background location refresh
 let _ipLocationRefreshTimer = null;
@@ -567,44 +567,6 @@ function stopAllLocationRefresh() {
   console.log('[Location] Stopping all location timers');
   stopIpLocationRefresh();
   stopGeolocationRefresh();
-}
-
-// — NWS Bounds Check —
-const _nwsBoundsCache = {};
-const NWS_BOUNDS_CACHE_TTL_MS = 60 * 60 * 1000;
-
-async function isNwsBoundsAvailable(lat, lon) {
-  const key = `${DataCache._roundCoord(lat)},${DataCache._roundCoord(lon)}`;
-  if (key in _nwsBoundsCache) {
-    const entry = _nwsBoundsCache[key];
-    if (typeof entry === 'object' && !entry.then && 'value' in entry) {
-      if (Date.now() < entry.expiresAt) return entry.value;
-      delete _nwsBoundsCache[key];
-    } else {
-      return Promise.resolve(entry).catch(() => {
-        delete _nwsBoundsCache[key];
-        return isNwsBoundsAvailable(lat, lon);
-      });
-    }
-  }
-  const promise = (async () => {
-    // Rate-limit the bounds check through the global NWS rate limiter
-    await _nwsRateLimiter.waitForSlot();
-    try {
-      const data = await (await fetch(`${NWS_API}/points/${lat},${lon}`)).json();
-      const props = data?.properties || {};
-      return !!(props.gridId || props.cwa) && !!props.gridX && !!props.gridY;
-    } catch (err) {
-      // Only return false for 404 (outside coverage). Network errors propagate
-      // so the caller can retry or handle them.
-      console.warn(`[NWS bounds] ${key}: ${err.message}`);
-      throw err;
-    }
-  })();
-  _nwsBoundsCache[key] = promise;
-  const result = await promise;
-  _nwsBoundsCache[key] = { value: result, expiresAt: Date.now() + NWS_BOUNDS_CACHE_TTL_MS };
-  return result;
 }
 
 // — Background Refresh —

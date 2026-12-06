@@ -229,40 +229,9 @@ async function resolvePoint(lat, lon) {
   }
 }
 
-// Step 2: Fetch 12-hour forecast
-async function fetchForecast(wfo, x, y) {
-  const cacheKey = nwsGridCacheKey(wfo, x, y, 'forecast');
-  const cached = DataCache.get(cacheKey, 'nwsForecast');
-  if (cached) return cached;
-
-  const url = `${NWS_API}/gridpoints/${wfo}/${x},${y}/forecast?units=us`;
-  const data = await nwsFetch(url);
-
-  const periods = (data?.properties?.periods || []).map(p => ({
-    number: p.number,
-    name: p.name,
-    startTime: p.startTime,
-    endTime: p.endTime,
-    isDaytime: p.isDaytime,
-    temperature: p.temperature,
-    temperatureUnit: p.temperatureUnit,
-    temperatureTrend: p.temperatureTrend,
-    probabilityOfPrecipitation: p.probabilityOfPrecipitation?.value ?? null,
-    // NWS returns dewpoint in Celsius even with units=us
-    dewpoint: p.dewpoint?.value != null ? convertObsTempToF(p.dewpoint.value, p.dewpoint.unitCode) : null,
-    dewpointUnit: p.dewpoint?.unitCode == null ? 'F' : p.dewpoint.unitCode,
-    windSpeed: parseWindSpeedString(p.windSpeed),
-    windSpeedUnit: 'mph',
-    windGust: parseWindSpeedString(p.windGust),
-    windGustUnit: 'mph',
-    windDirection: p.windDirection,
-    shortForecast: p.shortForecast,
-    detailedForecast: p.detailedForecast,
-  }));
-
-  DataCache.set(cacheKey, periods, 'nwsForecast');
-  return periods;
-}
+// Step 2 (12-hour text forecast via /gridpoints/.../forecast) was removed as
+// dead code — superseded by Step 3's structured hourly feed, which is what
+// fetchForCity actually uses. Step numbers are historical; gaps are intentional.
 
 // Step 3: Fetch hourly forecast
 async function fetchHourlyForecast(wfo, x, y) {

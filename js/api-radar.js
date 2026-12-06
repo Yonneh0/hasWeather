@@ -116,38 +116,6 @@ async function fetchAvailableRadarLayers(lat, lon) {
   }
 }
 
-// ===== SINGLE-IMAGE CACHE (localStorage) =====
-function getRadarCacheKey(lat, lon) {
-  return `hasw_radar_current_${lat.toFixed(4)}_${lon.toFixed(4)}`;
-}
-
-function getCachedRadarImage(lat, lon) {
-  try {
-    const key = getRadarCacheKey(lat, lon);
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const entry = JSON.parse(raw);
-    // Check TTL
-    if (Date.now() - entry.timestamp > RADAR_CACHE_TTL) {
-      localStorage.removeItem(key);
-      return null;
-    }
-    return entry.dataUrl;
-  } catch {
-    return null;
-  }
-}
-
-function cacheRadarImage(lat, lon, dataUrl) {
-  try {
-    const key = getRadarCacheKey(lat, lon);
-    localStorage.setItem(key, JSON.stringify({
-      dataUrl,
-      timestamp: Date.now(),
-    }));
-  } catch { /* storage full — ignore */ }
-}
-
 // ===== FETCH =====
 async function fetchRadarImageFromWMS(url) {
   const controller = new AbortController();
@@ -282,15 +250,9 @@ function clearRadarCaches() {
   return removed;
 }
 
-// Legacy: keep fetchCurrentRadarImage for backward compat — uses 'base' layer
-async function fetchCurrentRadarImage(lat, lon) {
-  return await fetchRadarImageForOverlay(lat, lon, 'conus_bref_qcd');
-}
-
 // Make available globally
 window.fetchRadarImageForOverlay = fetchRadarImageForOverlay;
 window.fetchAvailableRadarLayers = fetchAvailableRadarLayers;
-window.fetchCurrentRadarImage = fetchCurrentRadarImage;
 window.clearRadarCaches = clearRadarCaches;
 window.RADAR_LAYERS = RADAR_LAYERS;
 window.RADAR_DEFAULT_OVERLAY = RADAR_DEFAULT_OVERLAY;

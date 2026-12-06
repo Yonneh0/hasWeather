@@ -233,52 +233,6 @@ function clearPendingWeatherFetch(key) {
   _pendingWeatherFetch.delete(key);
 }
 
-// ===== PER-CITY WEATHER FETCH (for incremental updates) =====
-async function fetchWeatherForCity(city) {
-  const cacheKey = weatherAqiCacheKey(city.latitude, city.longitude);
-  const cached = DataCache.get(cacheKey, 'weatherAqi');
-  if (cached) {
-    return { ...city, source: 'open-meteo', weather: cached.weather, aqi: cached.aqi };
-  }
-  const crossSource = crossSourceGetWeather(city.latitude, city.longitude);
-  if (crossSource && crossSource.data.weather) {
-    return { ...city, source: crossSource.source, weather: crossSource.data.weather, aqi: {} };
-  }
-  try {
-    // Note: no rate limiter needed for weather API — the AQI rate limiter is only for air-quality-api.open-meteo.com
-    const weatherUrl = `${WEATHER_API}?latitude=${city.latitude}&longitude=${city.longitude}&${WEATHER_CURRENT_PARAMS}&${WEATHER_HOURLY_PARAMS}&${WEATHER_OPTIONS_PARAMS}`;
-    const weatherRes = await retryWithBackoff(() => fetch(weatherUrl));
-    if (!weatherRes.ok) {
-      // Don't cache null results — return them without caching so re-fetch happens next time
-      return { ...city, source: 'open-meteo', weather: null, aqi: {} };
-    }
-    const weatherAll = await weatherRes.json();
-
-    const cityWeather = {
-      current: weatherAll.current || {},
-      hourly: weatherAll.hourly || { time: [] },
-      tzOffsetSec: weatherAll.utc_offset_seconds ?? null,
-    };
-    await _aqiRateLimiter.waitForSlot();
-    const aqiUrl = `${AIR_QUALITY_API}?latitude=${city.latitude}&longitude=${city.longitude}&${AQI_CURRENT_PARAMS}&timezone=auto`;
-    const aqiRes = await retryWithBackoff(() => fetch(aqiUrl));
-    let aqiData = null;
-    if (aqiRes.ok) {
-      try { aqiData = await aqiRes.json(); } catch { aqiData = null; }
-    } else {
-      console.warn(`[fetchWeatherForCity] AQI API error ${aqiRes.status} for ${city.name} — continuing without air quality data`);
-    }
-
-    const cityAqi = parseAqiFields(aqiData);
-    DataCache.set(cacheKey, { weather: cityWeather, aqi: cityAqi }, 'weatherAqi');
-    return { ...city, source: 'open-meteo', weather: cityWeather, aqi: cityAqi };
-  } catch (err) {
-    console.error(`[fetchWeatherForCity] Failed for ${city.name}:`, err);
-    // Don't cache null results on error — leave them uncached so next refresh re-fetches
-    return { ...city, source: 'open-meteo', weather: null, aqi: {} };
-  }
-}
-
 // ===== AQI BACKFILL =====
 // Cards served from the consolidated cache or from NWS cross-source data can
 // end up with no air-quality payload (the cross-source branch never fetched

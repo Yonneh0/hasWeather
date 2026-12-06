@@ -1,11 +1,6 @@
 // ===== DATA CACHE =====
 // Unified cache for ALL API calls with configurable TTL per type and LRU eviction
-
-// NWS cache key — used by cross-source lookups to check for cached NWS data.
-// Defined here (before utils.js) so it's available when the NWS toggle code runs.
-function nwsCacheKey(lat, lon) {
-  return `nws_${DataCache._roundCoord(lat)}_${DataCache._roundCoord(lon)}`;
-}
+// Cache keys use type-specific prefixes: nws_point_, nws_grid_, weatherAqi_, etc.
 
 // ===== LOG COUNTERS =====
 const _logCounter = { hits: 0, misses: 0, sets: 0, evictions: 0 };
@@ -26,7 +21,8 @@ function DataCacheLogSummary(context) {
 
 // ===== NWS RATE LIMITER =====
 // NWS API limit: 1 request/second, burst of 3.
-// Moved here (before utils.js) so isNwsBoundsAvailable can use it during initial page load.
+// Lives here (before utils.js/api-nws.js) so every NWS caller shares one
+// limiter instance regardless of script load order.
 const RATE_LIMITER_POLL_INTERVAL_MS = 50;
 
 const _nwsRateLimiter = {
@@ -103,12 +99,16 @@ const DataCache = {
   // Max cache entries per type before LRU eviction
   MAX_ENTRIES_PER_TYPE: 500,
 
-  // TTLs in milliseconds — grouped by category
+  // TTLs in milliseconds — grouped by category.
+  // IMPORTANT: every type passed to DataCache.get/set MUST have an entry
+  // here. get() treats unknown types as expired and DELETES the entry, so a
+  // missing TTL silently disables caching for that source. (This is what
+  // happened to 'weatherAqi' — the consolidated weather cache never hit.)
   TTL: {
     // Non-NWS sources
-    weather:     15 * 60 * 1000,   // 15 min
-    airQuality:  15 * 60 * 1000,   // 15 min
-    geocode:    24 * 60 * 60 * 1000, // 24 hr
+    weatherAqi:  15 * 60 * 1000,   // 15 min — consolidated weather+AQI (primary)
+    weather:     15 * 60 * 1000,   // 15 min — legacy per-source keys
+    airQuality:  15 * 60 * 1000,   // 15 min — legacy per-source keys
     nearby:     15 * 60 * 1000,   // 15 min (aligned with weather)
     ipLocation: 24 * 60 * 60 * 1000, // 24 hr
     // Must match the type used by DataCache.set('ip_address', ip, 'ipAddress')
@@ -122,38 +122,13 @@ const DataCache = {
     nwsForecast:   10 * 60 * 1000,   // 10 min
     nwsHourly:      5 * 60 * 1000,   // 5 min
     nwsCurrent:    10 * 60 * 1000,   // 10 min
+
+    // NWS — fetchers implemented but NOT yet wired into the UI
+    // (api-nws.js Steps 5–8: observation stations, latest observation,
+    //  zone alerts, zone forecast). Keep these TTLs in sync if wired up.
     nwsObservation: 5 * 60 * 1000,   // 5 min
-
-    // NWS alerts & products
-    nwsAlerts:          2 * 60 * 1000,   // 2 min
-    nwsActiveAlerts:    2 * 60 * 1000,   // 2 min
-    nwsZoneForecast:   10 * 60 * 1000,   // 10 min
-    nwsCityData:       10 * 60 * 1000,   // 10 min
-    nwsProducts:       10 * 60 * 1000,   // 10 min
-    nwsAviation:       10 * 60 * 1000,   // 10 min
-    nwsObsLatest:       5 * 60 * 1000,   // 5 min
-    nwsObsHistorical:   5 * 60 * 1000,   // 5 min
-
-    // NWS radar data
-    nwsRadar:         5 * 60 * 1000,   // 5 min
-    nwsGrid:          10 * 60 * 1000,   // 10 min
-    nwsStations:     30 * 60 * 1000,   // 30 min
-
-    // NWS metadata (lists)
-    nwsAlertTypes:        60 * 60 * 1000,  // 60 min
-    nwsProductTypes:      60 * 60 * 1000,  // 60 min
-    nwsProductLocations:  60 * 60 * 1000,  // 60 min
-    nwsRadarServers:      60 * 60 * 1000,  // 60 min
-    nwsRadarStations:     60 * 60 * 1000,  // 60 min
-
-    // NWS metadata (entities)
-    nwsZone:    15 * 60 * 1000,   // 15 min
-    nwsCounty:  15 * 60 * 1000,   // 15 min
-    nwsOffice:  15 * 60 * 1000,   // 15 min
-    nwsOffices: 15 * 60 * 1000,   // 15 min
-
-    // NWS static reference
-    nwsGlossary: 24 * 60 * 60 * 1000, // 24 hr
+    nwsAlerts:      2 * 60 * 1000,   // 2 min
+    nwsZoneForecast: 10 * 60 * 1000, // 10 min
   },
 
   // Round coordinates to 2 decimal places (~1km accuracy) for cache key grouping

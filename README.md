@@ -10,10 +10,10 @@ A completely self-contained single-file weather app that uses public sources, wi
 
 - Multiple city monitoring in a responsive grid layout (configurable up to 6 cities)
 - Dual data source architecture: Open-Meteo as base for all cities, NWS as supplemental where available (enhanced mode)
-- Weather data from Open-Meteo API (temperature, humidity, wind, precipitation, UV index, visibility, surface pressure, air quality, 24-hour hourly forecast) + NWS API (current conditions, hourly forecast, alerts)
+- Weather data from Open-Meteo API (temperature, humidity, wind, precipitation, UV index, visibility, surface pressure, air quality, 24-hour hourly forecast) + NWS API (current conditions, hourly forecast)
 - Radar imagery from NOAA/NCEP GeoServer WMS — current MRMS base reflectivity image displayed as a page background with white-to-transparent processing
 - **Radar Marker Toggle** — Click the 👁 button (next to the radar overlay selector) to switch between city cards and small map markers overlaid on the radar image. City cards animate outward from their positions while markers fade in at their exact geographic locations. Markers are pixel-perfect, centered on the user's location, and positioned using percentage-based coordinates within a 512×512 container scaled to match the background image. City names and distances are always visible on markers; hover reveals additional info. Background weather updates continue uninterrupted in either view.
-- localStorage-based caching with configurable TTLs per data type (15 min for weather/AQI, 24h for geocoding/IP, 10 min for nearby cities) and LRU eviction (default: 500 entries per type)
+- localStorage-based caching with configurable TTLs per data type (15 min for weather/AQI/nearby, 24h for IP location) and LRU eviction (default: 500 entries per type)
 - Nearby city discovery via Nominatim with bearing-based diversity selection (automatic display of up to 6 nearest cities, Open-Meteo feature_code categorization for state capitals, regional capitals, nearest cities)
 - °F/°C unit toggle with debouncing
 - Animated SVG weather icons (20+ weather types with glow, rotation, drift, shake, bob, and particle animations)
@@ -36,7 +36,7 @@ A completely self-contained single-file weather app that uses public sources, wi
 
 - **Frontend:** Vanilla HTML5, CSS3, JavaScript (ES6+)
 - **Build:** Node.js (no frameworks, no npm packages required at runtime)
-- **Weather Data:** [Open-Meteo API](https://open-meteo.com/) (forecast + current) + [NWS API](https://api.weather.gov/) (current conditions, hourly forecast, alerts)
+- **Weather Data:** [Open-Meteo API](https://open-meteo.com/) (forecast + current) + [NWS API](https://api.weather.gov/) (current conditions, hourly forecast)
 - **Air Quality:** [Open-Meteo Air Quality API](https://open-meteo.com/air-quality-api)
 - **Radar Imagery:** [NOAA/NCEP GeoServer WMS](https://opengeo.ncep.noaa.gov/geoserver/conus/) — selectable overlay layers (Base Reflectivity, Composite Reflectivity/QCD, Echo Tops, Precipitation Type) via header combo box (in a button bar with the 👁 radar marker toggle); radar image is always centered on the user's location as a single non-tiled background with white pixels made transparent
 - **Geocoding:** [Open-Meteo Geocoding API](https://geocoding-api.open-meteo.com/) + [Nominatim/OSM](https://nominatim.openstreetmap.org/)
@@ -90,11 +90,11 @@ Output: `weather.html` — the one true file.
 
 #### css/main.css - 8 lines - Cascading Style Sheet (css) — entry point (imports all modular CSS)
 
-#### js/api-nws.js - 866 lines - JavaScript (js) — NWS API client
-- gridpoint data, observation stations, alerts, snowfall/ice accumulation parsing, sky cover, cross-source lookup with rate limiting and exponential backoff for 429 responses
+#### js/api-nws.js - JavaScript (js) — NWS API client
+- gridpoint current conditions + hourly forecast, snowfall/ice accumulation parsing, sky cover, cross-source lookup with rate limiting and exponential backoff on 429/400. Observation-station / latest-observation / zone-alert / zone-forecast fetchers are implemented (Steps 5–8) but not yet wired into the UI.
 
-#### js/api-openmeteo.js - 450 lines - JavaScript (js) — Open-Meteo weather/AQI API client
-- consolidated cache keys, per-city incremental fetch, request deduplication, and cross-source NWS fallback
+#### js/api-openmeteo.js - JavaScript (js) — Open-Meteo weather/AQI API client
+- consolidated cache keys, batched multi-city fetching, request deduplication, and cross-source NWS fallback
 
 #### js/api-openstreetmap.js - 184 lines - JavaScript (js) — Nominatim/OSM nearby city discovery with bearing-based diversity selection
 
@@ -124,7 +124,7 @@ Output: `weather.html` — the one true file.
 #### js/render.js - 523 lines — JavaScript (js)
 - DOM rendering (incremental OM/NWS updates, ghost NWS overlay — see **Ghost Chart Overlay** feature)
 
-#### js/utils.js - 740 lines - JavaScript (js) — utility functions (unit conversion, haversine, bearing, wind compass, AQI labeling, day/night check, IP-based location, NWS bounds check, background refresh, unit toggle, location validation with TTL-based expiry)
+#### js/utils.js - JavaScript (js) — utility functions (unit conversion, haversine, bearing, wind compass, AQI labeling, day/night check, IP-based location, background refresh, unit toggle, location validation with TTL-based expiry)
 
 ### rag-docs/ - 7 items - Directory
 
@@ -187,19 +187,19 @@ All API responses are cached in `localStorage` with type-specific TTLs and LRU e
 | Weather + AQI    | 15 min    | `hasw_cache_weatherAqi_X_Y`          |
 | Weather (legacy) | 15 min    | `hasw_cache_weather_X_Y`             |
 | Air Quality (legacy) | 15 min | `hasw_cache_airQuality_X_Y`        |
-| Geocoding        | 24 hours  | `hasw_cache_geocode_X`               |
 | Nearby Cities    | 15 min    | `hasw_cache_nearby_X_Y`              |
 | Geolocation      | 24 hours  | `hasw_cache_geolocation`             |
 | IP Location      | 24 hours  | `hasw_cache_ip_location`             |
 | IP Address       | 24 hours  | `hasw_cache_ip_address`              |
 | NWS Point        | 15 min    | `hasw_cache_nws_point_X_Y`           |
 | NWS Gridpoint    | 5–10 min  | `hasw_cache_nws_grid_WFO_X_Y_type`   |
-| NWS City Data    | 15 min    | `hasw_cache_nws_X_Y`                 |
-| NWS Observation  | 5 min     | `hasw_cache_nws_obs_STATION_ID`      |
-| NWS Alerts       | 2 min     | `hasw_cache_nws_alerts_ZONE_ID`      |
-| NWS Zone Forecast| 10 min    | `hasw_cache_nws_zoneforecast_ZONE`   |
+| NWS Observation †| 5 min     | `hasw_cache_nws_obs_STATION_ID`      |
+| NWS Alerts †     | 2 min     | `hasw_cache_nws_alerts_ZONE_ID`      |
+| NWS Zone Forecast †| 10 min  | `hasw_cache_nws_zoneforecast_ZONE`   |
 | Radar image      | 5 min     | `hasw_radar_overlay_{layer}_{lat}_{lon}` |
 | WMS capabilities | 50 min    | `hasw_radar_capabilities`            |
+
+† Fetchers are implemented (`js/api-nws.js` Steps 5–8) but not yet wired into the UI — these cache types are provisioned for that future work.
 
 **Note:** Weather and AQI data now use a **consolidated cache key** (`weatherAqi_X_Y`) — they share the same TTL and are always fetched together, eliminating cache type conflicts. Legacy separate keys (`weather_X_Y` and `airQuality_X_Y`) remain for backward compatibility.
 
@@ -207,7 +207,7 @@ All API responses are cached in `localStorage` with type-specific TTLs and LRU e
 
 - **Page refresh is a no-op when cache is fresh.** If localStorage holds an unexpired user location (geolocation or IP), the nearby-cities list for it, and at least one weather/AQI entry, the app skips the connectivity probe and renders entirely from cache — zero API calls until entries pass their TTL.
 - **Per-source freshness.** Every fetch path checks the cache first and only re-requests entries whose TTL has expired. Background refresh ticks re-run the same cache-aware pipeline; they never bulk-invalidate still-fresh data.
-- **Manual ⟳ refresh is explicit.** The header refresh button clears all cached API data (weather, AQI, NWS, geocoding, IP location, radar images) so it genuinely re-fetches. User preferences (unit, radar overlay choice, NWS toggles, game high score) are preserved.
+- **Manual ⟳ refresh is explicit.** The header refresh button clears all cached API data (weather/AQI, NWS, nearby cities, IP location, radar images) so it genuinely re-fetches. User preferences (unit, radar overlay choice, NWS toggles, game high score) are preserved.
 - **Connectivity probes are non-metered.** Reachability checks use Google's favicon and Apple's captive-portal detector (opaque `no-cors` requests) — never a data API — and are skipped entirely when a fresh cache snapshot exists.
 - **Rate limits honored.** NWS: 1 req/s with burst of 3, exponential backoff on 429/400 (weather.gov signals rate-limit exhaustion with HTTP 400). Open-Meteo AQI: 1 req/s with burst of 3, 429 backoff. Nominatim: ≥1.1 s between requests (OSM usage policy: max 1 req/s). Open-Meteo forecast requests are batched into one call per refresh cycle. Empty Nominatim results are negatively cached (15 min) so remote areas don't re-query on every load.
 
@@ -223,9 +223,9 @@ The app uses a dual-source architecture: Open-Meteo is always the base for all c
 
 When cross-sourcing, the app checks both source caches for missing fields. For example, if NWS doesn't provide UV index or visibility, those fields are filled from OM cache. Cross-source lookups check both the consolidated `weatherAqi` key and legacy `weather` key for OM data.
 
-### Per-City Incremental Fetch
+### Batch Fetching
 
-In addition to batch fetching, Open-Meteo supports **per-city incremental fetch** (`fetchWeatherForCity`) — used for background refresh of individual cities without re-fetching the entire city set. This also respects cross-source lookups and deduplication.
+All cities are fetched in a single batched Open-Meteo request per refresh cycle (`fetchWeatherForCities`), with request deduplication for cities within 0.01° of each other. The earlier per-city incremental path was removed as dead code — every refresh path (initial load, background tick, manual ⟳) goes through the batched, cache-aware pipeline.
 
 ### LRU Eviction
 
