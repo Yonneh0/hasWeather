@@ -1,6 +1,13 @@
 /* ===== RESET & BASE ===== */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* The NWS "ghost" readings peek out to the right of each city card; on the
+   last column that overhang runs past the viewport and gave the whole
+   document a horizontal scrollbar. Clip at the root (body's overflow-x is
+   propagated to the viewport and does not stop documentElement from
+   scrolling). Vertical scrolling is unaffected. */
+html { overflow-x: clip; }
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   background: #000;
