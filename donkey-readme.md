@@ -55,6 +55,22 @@ When your donkey dies, you'll see:
 - **Run time**, **Air time**, and **Air percentage**
 - **Jump stats** — total jumps, double jumps, and ignored jumps
 
+## Cheats
+
+The **Donkey Cheats** button (in the game panel's info/button row) opens a
+panel with four toggleable cheats. Cheat states persist across sessions
+(localStorage key `donkey_cheats`) and are re-applied automatically on load.
+
+| Cheat | Effect |
+|-------|--------|
+| **Stiff Lip** | God mode — collisions never kill you |
+| **Lucky Ass** | Luck meter never drops below 25% |
+| **Knot Dumb** | Dumb Luck smacks obstacles aside without the −50% score penalty |
+| **All The Beans** | Double-jump available every time — no luck required |
+
+Turning a cheat off restores the original behavior. Scores earned with cheats
+still count toward the high score.
+
 ## Tips
 
 1. **Watch the speed increase** — obstacles change weight at different speeds, with rocks becoming more common as speed rises
