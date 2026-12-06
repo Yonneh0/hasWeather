@@ -157,11 +157,14 @@ async function nwsFetch(url, maxRetries = 3) {
       signal: controller.signal,
     });
 
-    // Handle 429 rate limiting with exponential backoff
-    if (response.status === 429) {
-      if (maxRetries <= 0) throw new Error('NWS API rate limited (429)');
-      const waitMs = Math.pow(NWS_RATE_LIMIT_BACKOFF_EXPONENT, NWS_RATE_LIMIT_RETRIES - maxRetries) * NWS_RATE_LIMIT_BACKOFF_BASE_MS; // 16s, 8s, 4s
-      console.log(`[NWS] Rate limited, waiting ${waitMs}ms before retry`);
+    // Handle rate limiting with exponential backoff.
+    // NOTE: api.weather.gov signals rate-limit exhaustion with HTTP 400 (not
+    // 429) — see rag-docs/weather.gov-api.md "Rate Limit Details". Treat both
+    // as retryable; the global limiter (1 req/s, burst 3) makes collisions rare.
+    if (response.status === 429 || response.status === 400) {
+      if (maxRetries <= 0) throw new Error(`NWS API rate limited (${response.status})`);
+      const waitMs = Math.pow(NWS_RATE_LIMIT_BACKOFF_EXPONENT, NWS_RATE_LIMIT_RETRIES - maxRetries) * NWS_RATE_LIMIT_BACKOFF_BASE_MS; // 2s, 4s, 8s
+      console.log(`[NWS] Rate limited (${response.status}), waiting ${waitMs}ms before retry`);
       await new Promise(r => setTimeout(r, waitMs));
       return await nwsFetch(url, maxRetries - 1);
     }
