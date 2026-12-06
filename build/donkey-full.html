@@ -27,10 +27,14 @@ body {
 }
 
 /* ===== RADAR BACKGROUND ===== */
+/* `inset: 0` rather than `100vw/100vh`: a fixed element's percentage insets
+   resolve against the viewport *excluding* the classic scrollbar, which is the
+   same basis #radar-map-container uses for its `left: 50%` centring. Using
+   100vw here would make the radar centre land half a scrollbar-width away from
+   the storm markers on any page that scrolls. */
 #radar-background {
   position: fixed;
-  top: 0; left: 0;
-  width: 100vw; height: 100vh;
+  inset: 0;
   pointer-events: none;
   z-index: 0;
   opacity: 0.35;
