@@ -3080,19 +3080,32 @@ node build.js
 <p>All API responses are cached in <code>localStorage</code> with type-specific TTLs and LRU eviction:</p>
 <table>
   <tr> <th>Data Type</th> <th>TTL</th> <th>Cache Key Pattern</th></tr>
-  <tr> <td>Weather</td> <td>15 min</td> <td><code>hasw<em>cache</em>weather<em>X</em>Y</code></td></tr>
-  <tr> <td>Air Quality</td> <td>15 min</td> <td><code>hasw<em>cache</em>airQuality<em>X</em>Y</code></td></tr>
+  <tr> <td>Weather + AQI</td> <td>15 min</td> <td><code>hasw<em>cache</em>weatherAqi<em>X</em>Y</code></td></tr>
+  <tr> <td>Weather (legacy)</td> <td>15 min</td> <td><code>hasw<em>cache</em>weather<em>X</em>Y</code></td></tr>
+  <tr> <td>Air Quality (legacy)</td> <td>15 min</td> <td><code>hasw<em>cache</em>airQuality<em>X</em>Y</code></td></tr>
   <tr> <td>Geocoding</td> <td>24 hours</td> <td><code>hasw<em>cache</em>geocode_X</code></td></tr>
-  <tr> <td>Nearby Cities</td> <td>10 min</td> <td><code>hasw<em>cache</em>nearby<em>X</em>Y</code></td></tr>
+  <tr> <td>Nearby Cities</td> <td>15 min</td> <td><code>hasw<em>cache</em>nearby<em>X</em>Y</code></td></tr>
+  <tr> <td>Geolocation</td> <td>24 hours</td> <td><code>hasw<em>cache</em>geolocation</code></td></tr>
   <tr> <td>IP Location</td> <td>24 hours</td> <td><code>hasw<em>cache</em>ip_location</code></td></tr>
+  <tr> <td>IP Address</td> <td>24 hours</td> <td><code>hasw<em>cache</em>ip_address</code></td></tr>
   <tr> <td>NWS Point</td> <td>15 min</td> <td><code>hasw<em>cache</em>nws<em>point</em>X_Y</code></td></tr>
-  <tr> <td>NWS Gridpoint</td> <td>15 min</td> <td><code>hasw<em>cache</em>nws<em>grid</em>WFO<em>X</em>Y_type</code></td></tr>
+  <tr> <td>NWS Gridpoint</td> <td>5–10 min</td> <td><code>hasw<em>cache</em>nws<em>grid</em>WFO<em>X</em>Y_type</code></td></tr>
   <tr> <td>NWS City Data</td> <td>15 min</td> <td><code>hasw<em>cache</em>nws<em>X</em>Y</code></td></tr>
-  <tr> <td>NWS Observation</td> <td>15 min</td> <td><code>hasw<em>cache</em>nws<em>obs</em>STATION_ID</code></td></tr>
-  <tr> <td>NWS Alerts</td> <td>10 min</td> <td><code>hasw<em>cache</em>nws<em>alerts</em>ZONE_ID</code></td></tr>
-  <tr> <td>NWS Zone Forecast</td> <td>15 min</td> <td><code>hasw<em>cache</em>nws<em>zoneforecast</em>ZONE</code></td></tr>
+  <tr> <td>NWS Observation</td> <td>5 min</td> <td><code>hasw<em>cache</em>nws<em>obs</em>STATION_ID</code></td></tr>
+  <tr> <td>NWS Alerts</td> <td>2 min</td> <td><code>hasw<em>cache</em>nws<em>alerts</em>ZONE_ID</code></td></tr>
+  <tr> <td>NWS Zone Forecast</td> <td>10 min</td> <td><code>hasw<em>cache</em>nws<em>zoneforecast</em>ZONE</code></td></tr>
+  <tr> <td>Radar image</td> <td>5 min</td> <td><code>hasw<em>radar</em>overlay<em>{layer}</em>{lat}_{lon}</code></td></tr>
+  <tr> <td>WMS capabilities</td> <td>50 min</td> <td><code>hasw<em>radar</em>capabilities</code></td></tr>
 </table>
 <p><strong>Note:</strong> Weather and AQI data now use a <strong>consolidated cache key</strong> (<code>weatherAqi<em>X</em>Y</code>) — they share the same TTL and are always fetched together, eliminating cache type conflicts. Legacy separate keys (<code>weather<em>X</em>Y</code> and <code>airQuality<em>X</em>Y</code>) remain for backward compatibility.</p>
+<h3>Refresh Semantics</h3>
+<ul>
+  <li><strong>Page refresh is a no-op when cache is fresh.</strong> If localStorage holds an unexpired user location (geolocation or IP), the nearby-cities list for it, and at least one weather/AQI entry, the app skips the connectivity probe and renders entirely from cache — zero API calls until entries pass their TTL.</li>
+  <li><strong>Per-source freshness.</strong> Every fetch path checks the cache first and only re-requests entries whose TTL has expired. Background refresh ticks re-run the same cache-aware pipeline; they never bulk-invalidate still-fresh data.</li>
+  <li><strong>Manual ⟳ refresh is explicit.</strong> The header refresh button clears all cached API data (weather, AQI, NWS, geocoding, IP location, radar images) so it genuinely re-fetches. User preferences (unit, radar overlay choice, NWS toggles, game high score) are preserved.</li>
+  <li><strong>Connectivity probes are non-metered.</strong> Reachability checks use Google's favicon and Apple's captive-portal detector (opaque <code>no-cors</code> requests) — never a data API — and are skipped entirely when a fresh cache snapshot exists.</li>
+  <li><strong>Rate limits honored.</strong> NWS: 1 req/s with burst of 3, exponential backoff on 429/400 (weather.gov signals rate-limit exhaustion with HTTP 400). Open-Meteo AQI: 1 req/s with burst of 3, 429 backoff. Nominatim: ≥1.1 s between requests (OSM usage policy: max 1 req/s). Open-Meteo forecast requests are batched into one call per refresh cycle. Empty Nominatim results are negatively cached (15 min) so remote areas don't re-query on every load.</li>
+</ul>
 <h3>Cross-Source Data Model</h3>
 <p>The app uses a dual-source architecture: Open-Meteo is always the base for all cities, while NWS data is fetched where available as supplemental enhancement. The <code>source</code> field on each city's data indicates its effective source:</p>
 <table>
@@ -3125,8 +3138,8 @@ node build.js
 <p>Additional layers may be discovered via WMS GetCapabilities and added to the combo box.</p>
 <p><strong>"None" option:</strong> When selected, hides the radar image entirely and shows the animated particle canvas background. Radar updates are stopped automatically.</p>
 <h3>Radar Cache Architecture</h3>
-<p>Each radar overlay is cached independently in <code>localStorage</code> with a 5-minute TTL. The cache key pattern is <code>hasw<em>radar</em>overlay<em>{layerName}</em>{lat}<em>{lon}</code>. A separate GetCapabilities cache (<code>hasw</em>radar<em>capabilities</em>{lat}_{lon}</code>) stores discovered layer metadata for up to 50 minutes.</p>
-<p>Background radar updates use the shortest TTL from all city data (weather, AQI, NWS, and the active radar overlay) to determine the refresh interval — radar images are updated at approximately 80% of their TTL to ensure fresh data.</p>
+<p>Each radar overlay is cached independently in <code>localStorage</code> with a 5-minute TTL. The cache key pattern is <code>hasw<em>radar</em>overlay<em>{layerName}</em>{lat}<em>{lon}</code>. The cache is pruned on every write to keep at most 8 overlay images (each is a 512×512 PNG data URL), protecting the ~5 MB localStorage quota. GetCapabilities metadata is cached globally under <code>hasw</em>radar_capabilities</code> (it describes the WMS server, not a location) for up to 50 minutes and is only fetched when the user first interacts with the overlay combo box — never on page load.</p>
+<p>Background radar updates use the shortest TTL from all city data (weather, AQI, NWS, and the active radar overlay) to determine the refresh interval — radar images are updated at approximately 80% of their TTL to ensure fresh data. Cached images within their TTL are always served without a network request.</p>
 <h3>NWS Toggle State Persistence</h3>
 <p>The app persists per-city NWS toggle state in localStorage (<code>hasW_nwsActive</code>) — entries are intentionally NOT cleaned up when cities are removed, preserving user preference across removal/re-addition. This has negligible storage impact (~30 bytes per entry).</p>
 <p>Additional <code>localStorage</code> keys used by the app:</p>
@@ -3135,8 +3148,8 @@ node build.js
   <tr> <td><code>hasW_maxCities</code></td> <td>User-configured max city count (default: 6)</td></tr>
   <tr> <td><code>hasW_donkeyHighScore</code></td> <td>Donkey Runner minigame high score</td></tr>
   <tr> <td><code>hasW_nwsActive</code></td> <td>Per-city NWS toggle state persistence</td></tr>
-  <tr> <td><code>hasw<em>radar</em>overlay_*</code></td> <td>Cached radar overlay images (5min TTL)</td></tr>
-  <tr> <td><code>hasw<em>radar</em>capabilities_*</code></td> <td>WMS GetCapabilities layer metadata (50min)</td></tr>
+  <tr> <td><code>hasw<em>radar</em>overlay_*</code></td> <td>Cached radar overlay images (5min TTL, max 8)</td></tr>
+  <tr> <td><code>hasw<em>radar</em>capabilities</code></td> <td>WMS GetCapabilities layer metadata (50min)</td></tr>
   <tr> <td><code>hasw<em>radar</em>overlay</code></td> <td>Currently selected overlay key (e.g., "qcd-composite")</td></tr>
 </table>
 <p>Clear all cached data via browser dev tools → Application → Local Storage → remove keys starting with <code>hasw<em>cache</em></code>, <code>hasw<em>lru</em></code>, or <code>hasW_</code>.</p>
@@ -3452,6 +3465,10 @@ const DataCache = {
     geocode:    24 * 60 * 60 * 1000, // 24 hr
     nearby:     15 * 60 * 1000,   // 15 min (aligned with weather)
     ipLocation: 24 * 60 * 60 * 1000, // 24 hr
+    // Must match the type used by DataCache.set('ip_address', ip, 'ipAddress')
+    // in utils.js — without a TTL entry here, get() treats the entry as
+    // unknown-type, drops it, and IP-change detection never fires.
+    ipAddress:  24 * 60 * 60 * 1000, // 24 hr
     geolocation: 24 * 60 * 60 * 1000, // 24 hr
 
     // NWS general data
@@ -3620,6 +3637,45 @@ const DataCache = {
   // Invalidate a specific cache key by type
   invalidate(key) {
     localStorage.removeItem(`hasw_cache_${key}`);
+  },
+
+  // True if at least one unexpired entry of the given type exists.
+  // Used by the startup fast path: if a fresh weather snapshot is cached,
+  // the page can render entirely from localStorage without probing the network.
+  anyValid(type) {
+    try {
+      const ttl = this.TTL[type];
+      if (ttl == null) return false;
+      const now = Date.now();
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith('hasw_cache_')) continue;
+        let entry;
+        try { entry = JSON.parse(localStorage.getItem(k)); } catch { continue; }
+        if (entry && entry.type === type && (now - entry.timestamp) <= ttl) return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  },
+
+  // Drop ALL cached API data (cache entries + LRU indexes). Used by the
+  // manual refresh button so an explicit user refresh truly re-fetches.
+  // User preferences (unit, radar overlay choice, NWS toggles, game state)
+  // live under different key families and are NOT touched here.
+  invalidateAll() {
+    try {
+      const toRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('hasw_cache_') || k.startsWith('hasw_lru_'))) toRemove.push(k);
+      }
+      for (const k of toRemove) localStorage.removeItem(k);
+      console.log(`[Cache] invalidateAll — removed ${toRemove.length} keys`);
+    } catch (e) {
+      console.error('[Cache] invalidateAll failed:', e);
+    }
   },
 
 };
@@ -4064,6 +4120,11 @@ function startIpLocationRefresh() {
       DataCache.invalidate('ip_location');
       DataCache.invalidate('ip_address');
       userLocation = null;
+      // Recover immediately: with userLocation null, the background refresh
+      // tick and the geolocation check both skip, so without this the app
+      // would stay stuck until the user manually hits refresh. run() itself
+      // re-resolves the location (cache → geolocation → IP → default).
+      run(false).catch(err => console.warn('[Location] Recovery run failed:', err));
     }
     // Recalculate interval based on current elapsed time after each validation
     const newElapsed = getIpLocationElapsed();
@@ -4153,6 +4214,10 @@ function startGeolocationRefresh() {
       // Re-fetch weather data for the new location
       DataCache.invalidate('ip_location');
       DataCache.invalidate('ip_address');
+      // checkGeolocationChange() already updated userLocation and invalidated
+      // the affected caches — refresh now instead of waiting for the next
+      // background tick (run() is guarded against concurrent full runs).
+      run(false).catch(err => console.warn('[Geolocation] Recovery run failed:', err));
     }
     // Recalculate interval based on current elapsed time after each check
     const newElapsed = getLocationElapsed();
@@ -4371,15 +4436,11 @@ function startBackgroundRefresh() {
       _lastRefreshCityCount = weatherData.length;
     }
 
-    for (const city of weatherData) {
-      if (city.latitude != null && city.longitude != null) {
-        DataCache.invalidate(weatherAqiCacheKey(city.latitude, city.longitude));
-        DataCache.invalidate(weatherCacheKey(city.latitude, city.longitude));
-        DataCache.invalidate(aqiCacheKey(city.latitude, city.longitude));
-      }
-    }
-
-    // Pass true to indicate this is a background refresh (won't block full refresh)
+    // No blanket cache invalidation here: run() is cache-aware per source
+    // (weatherAqi, NWS point/current/hourly, nearby) and only re-fetches
+    // entries whose TTL has actually expired. Invalidating everything — as
+    // this used to do — discarded still-fresh data and forced unnecessary
+    // API calls on every tick.
     run(true);
   }, interval);
 }
@@ -4410,14 +4471,17 @@ async function refresh() {
   // Stop existing background timers before re-fetching
   stopBackgroundRefresh();
 
-  DataCache.invalidate('ip_location');
-  DataCache.invalidate('ip_address');
+  // Explicit user refresh = "give me fresh data now". Drop ALL cached API
+  // data (weather, AQI, NWS, geocoding, IP/geolocation, radar images) so
+  // run() genuinely re-fetches instead of serving localStorage hits.
+  // User preferences live under unrelated keys (hasw_radar_overlay choice,
+  // hasW_nwsActive, hasW_donkeyHighScore, donkeySoundEnabled) and survive.
+  // Rate limiters (NWS 1 req/s, AQI 1 req/s, Nominatim 1 req/s) keep the
+  // resulting burst within API policy.
+  DataCache.invalidateAll();
+  clearRadarCaches();
   _nearbyCache = null;
   _nearbyCacheTime = 0;
-  if (userLocation) {
-    const nearbyKey = `nearby_${DataCache._roundCoord(userLocation.lat)}_${DataCache._roundCoord(userLocation.lon)}`;
-    DataCache.invalidate(nearbyKey);
-  }
 
   await run();
 
@@ -5282,6 +5346,23 @@ const NOMINATIM_WIDE_LIMIT = 50;
 // ===== BEARING =====
 const BEARING_WRAP_AROUND = 180;
 
+// ===== RATE LIMITING =====
+// Nominatim's usage policy allows a maximum of 1 request/second. findNearbyCities
+// can issue two sequential queries (close viewbox, then wide viewbox), so enforce
+// a minimum interval between any two Nominatim requests.
+const NOMINATIM_MIN_INTERVAL_MS = 1100;
+const _nominatimLimiter = {
+  lastRequestTime: 0,
+  async waitForSlot() {
+    const now = Date.now();
+    const waitMs = this.lastRequestTime + NOMINATIM_MIN_INTERVAL_MS - now;
+    if (waitMs > 0) {
+      await new Promise(r => setTimeout(r, waitMs));
+    }
+    this.lastRequestTime = Date.now();
+  },
+};
+
 // ===== DEDUPLICATION =====
 const DEDUP_COORD_TOLERANCE = 0.01;
 const BOUNDARY_RANK_THRESHOLD = 4;
@@ -5315,12 +5396,15 @@ async function findNearbyCities(lat, lon) {
   let url = `${NOMINATIM}?q=city&format=jsonv2&viewbox=${viewbox}&bounded=1&limit=${NOMINATIM_CLOSE_LIMIT}&addressdetails=1`;
 
   let results;
+  let fetchFailed = false;
   try {
+    await _nominatimLimiter.waitForSlot();
     const resp = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } });
     if (!resp.ok) throw new Error(`Nominatim ${resp.status}`);
     results = await resp.json();
   } catch {
     results = [];
+    fetchFailed = true;
   }
 
   // Filter: keep only towns/cities/villages/hamlets/localities, reject boundary/fuel/street/country
@@ -5341,10 +5425,14 @@ async function findNearbyCities(lat, lon) {
     });
   }
 
-  if (results.length < _maxCities) {
+  // Only widen the search if the close query actually succeeded — if it errored,
+  // a second immediate request would just hammer a failing service (and burn
+  // the 1 req/s Nominatim budget for nothing).
+  if (results.length < _maxCities && !fetchFailed) {
     viewbox = scaleViewbox(lat, lon, NOMINATIM_WIDE_RADIUS);
     url = `${NOMINATIM}?q=city&format=jsonv2&viewbox=${viewbox}&bounded=1&limit=${NOMINATIM_WIDE_LIMIT}&addressdetails=1`;
     try {
+      await _nominatimLimiter.waitForSlot();
       const resp = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } });
       if (resp.ok) {
         const extra = await resp.json();
@@ -5379,11 +5467,18 @@ async function findNearbyCities(lat, lon) {
         });
       }
     } catch {
-      // silently ignore
+      fetchFailed = true; // silently ignore — but mark so we don't negative-cache a network failure
     }
   }
 
   if (results.length === 0) {
+    // Negative-cache genuine empty results (e.g. mid-ocean) so repeated
+    // loads don't re-query Nominatim. Network failures are NOT cached.
+    if (!fetchFailed) {
+      _nearbyCache = [];
+      _nearbyCacheTime = Date.now();
+      DataCache.set(cacheKey, [], 'nearby');
+    }
     if (_maxCities > 0) showLocationPrompt();
     return [];
   }
@@ -5621,11 +5716,14 @@ async function nwsFetch(url, maxRetries = 3) {
       signal: controller.signal,
     });
 
-    // Handle 429 rate limiting with exponential backoff
-    if (response.status === 429) {
-      if (maxRetries <= 0) throw new Error('NWS API rate limited (429)');
-      const waitMs = Math.pow(NWS_RATE_LIMIT_BACKOFF_EXPONENT, NWS_RATE_LIMIT_RETRIES - maxRetries) * NWS_RATE_LIMIT_BACKOFF_BASE_MS; // 16s, 8s, 4s
-      console.log(`[NWS] Rate limited, waiting ${waitMs}ms before retry`);
+    // Handle rate limiting with exponential backoff.
+    // NOTE: api.weather.gov signals rate-limit exhaustion with HTTP 400 (not
+    // 429) — see rag-docs/weather.gov-api.md "Rate Limit Details". Treat both
+    // as retryable; the global limiter (1 req/s, burst 3) makes collisions rare.
+    if (response.status === 429 || response.status === 400) {
+      if (maxRetries <= 0) throw new Error(`NWS API rate limited (${response.status})`);
+      const waitMs = Math.pow(NWS_RATE_LIMIT_BACKOFF_EXPONENT, NWS_RATE_LIMIT_RETRIES - maxRetries) * NWS_RATE_LIMIT_BACKOFF_BASE_MS; // 2s, 4s, 8s
+      console.log(`[NWS] Rate limited (${response.status}), waiting ${waitMs}ms before retry`);
       await new Promise(r => setTimeout(r, waitMs));
       return await nwsFetch(url, maxRetries - 1);
     }
@@ -6369,8 +6467,11 @@ const RADAR_LAYERS = {
 const RADAR_DEFAULT_OVERLAY = 'qcd-composite'; // Default: QCD Composite Reflectivity
 
 // ===== GetCapabilities cache key =====
+// GetCapabilities describes the WMS SERVER's layers — it is location-independent.
+// Key it globally (legacy keys embedded lat/lon and caused a re-fetch on every
+// coordinate change); old per-location entries are cleaned up in pruneRadarCache().
 function getCapabilitiesCacheKey(lat, lon) {
-  return `hasw_radar_capabilities_${lat.toFixed(4)}_${lon.toFixed(4)}`;
+  return 'hasw_radar_capabilities';
 }
 
 function lonToX(lon) {
@@ -6564,7 +6665,54 @@ function cacheRadarOverlay(lat, lon, layer, dataUrl) {
   try {
     const key = getRadarOverlayCacheKey(lat, lon, layer);
     localStorage.setItem(key, JSON.stringify({ dataUrl, timestamp: Date.now() }));
+    pruneRadarCache();
   } catch {}
+}
+
+// ===== RADAR CACHE PRUNING =====
+// Radar images are large base64 data URLs (512x512 PNGs). Without a cap they
+// accumulate per layer/location and can exhaust the ~5MB localStorage quota.
+// Keep the newest RADAR_OVERLAY_CACHE_MAX overlay images; also drop legacy
+// per-location GetCapabilities entries (the key is now global).
+const RADAR_OVERLAY_CACHE_MAX = 8;
+
+function pruneRadarCache() {
+  try {
+    const overlays = [];
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      if (key.startsWith('hasw_radar_capabilities_')) {
+        toRemove.push(key); // legacy per-location caps entries
+      } else if (key.startsWith('hasw_radar_overlay_')) {
+        let ts = 0;
+        try { ts = JSON.parse(localStorage.getItem(key)).timestamp || 0; } catch {}
+        overlays.push({ key, ts });
+      }
+    }
+    toRemove.forEach(k => localStorage.removeItem(k));
+    overlays.sort((a, b) => b.ts - a.ts);
+    for (let i = RADAR_OVERLAY_CACHE_MAX; i < overlays.length; i++) {
+      localStorage.removeItem(overlays[i].key);
+    }
+  } catch { /* storage access issues — ignore */ }
+}
+
+// Clear all radar image/capabilities caches (user preference key
+// 'hasw_radar_overlay' — the selected overlay — is preserved).
+// Used by the manual refresh button so ⟳ truly re-fetches radar tiles.
+function clearRadarCaches() {
+  try {
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      if (key === 'hasw_radar_overlay') continue; // user preference — keep
+      if (key.startsWith('hasw_radar_')) toRemove.push(key);
+    }
+    toRemove.forEach(k => localStorage.removeItem(k));
+  } catch { /* ignore */ }
 }
 
 // Legacy: keep fetchCurrentRadarImage for backward compat — uses 'base' layer
@@ -6576,6 +6724,7 @@ async function fetchCurrentRadarImage(lat, lon) {
 window.fetchRadarImageForOverlay = fetchRadarImageForOverlay;
 window.fetchAvailableRadarLayers = fetchAvailableRadarLayers;
 window.fetchCurrentRadarImage = fetchCurrentRadarImage;
+window.clearRadarCaches = clearRadarCaches;
 window.RADAR_LAYERS = RADAR_LAYERS;
 window.RADAR_DEFAULT_OVERLAY = RADAR_DEFAULT_OVERLAY;
 
@@ -7871,21 +8020,12 @@ function startRetryCycle() {
 
   function attempt() {
     updateRetryStatus(retryCount);
-    const timeout = RETRY_DELAYS[Math.min(retryCount, RETRY_DELAYS.length - 1)];
 
-    // Use a fast fetch with abort timeout
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), Math.min(timeout, 8000));
-
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m&timezone=auto', {
-      method: 'GET',
-      mode: 'cors',
-      cache: 'no-store',
-      signal: controller.signal
-    })
-      .then(res => {
-        clearTimeout(timeoutId);
-        if (res.ok || res.status === 0) {
+    // Probe reachability with non-metered endpoints only (never hit a data
+    // API just to test connectivity — that burns rate-limit quota).
+    probeReachability()
+      .then((reachable) => {
+        if (reachable) {
           // Network is back!
           stopRetryCycle();
           removeOutagePanel();
@@ -7895,11 +8035,10 @@ function startRetryCycle() {
             fn();
           }
         } else {
-          throw new Error('Not OK');
+          throw new Error('Not reachable');
         }
       })
       .catch(() => {
-        clearTimeout(timeoutId);
         retryCount++;
         const nextDelay = retryCount < RETRY_DELAYS.length
           ? RETRY_DELAYS[Math.min(retryCount, RETRY_DELAYS.length - 1)]
@@ -7911,17 +8050,17 @@ function startRetryCycle() {
   _retryInterval = setTimeout(attempt, 800);
 }
 
-// ===== NETWORK CHECK =====
-async function checkNetwork() {
-  // Quick check 1: navigator.onLine (browser's offline flag)
-  if (!navigator.onLine) return false;
-
-  // Quick check 2: Use a simple HEAD request with AbortController timeout
-  // Use google.com as it's extremely reliable
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 3000);
-
+// ===== CONNECTIVITY PROBE =====
+// Lightweight reachability probes against non-metered endpoints. Deliberately
+// avoids data APIs (never probe api.open-meteo.com or api.weather.gov here —
+// both consume quota). With mode:'no-cors' the response is opaque, so these
+// only tell us "the network stack can reach the internet", which is exactly
+// what an outage/recovery check needs.
+async function probeReachability() {
+  // Probe 1: google.com favicon — extremely reliable, tiny
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3000);
     await fetch('https://www.google.com/favicon.ico', {
       method: 'HEAD',
       mode: 'no-cors',
@@ -7929,31 +8068,82 @@ async function checkNetwork() {
       signal: controller.signal
     });
     clearTimeout(timeoutId);
-    return navigator.onLine;
+    return true;
   } catch (e) {
     clearTimeout(timeoutId);
-    // Fallback: try a second endpoint
-    const controller2 = new AbortController();
-    const timeoutId2 = setTimeout(() => controller2.abort(), 2500);
-    try {
-      await fetch('https://captive.apple.com/hotspot-detect.html', {
-        method: 'GET',
-        mode: 'no-cors',
-        cache: 'no-store',
-        signal: controller2.signal
-      });
-      clearTimeout(timeoutId2);
-      return true;
-    } catch (e2) {
-      clearTimeout(timeoutId2);
-      return false;
+  }
+
+  // Probe 2 fallback: Apple captive-portal detector
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 2500);
+    await fetch('https://captive.apple.com/hotspot-detect.html', {
+      method: 'GET',
+      mode: 'no-cors',
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+    return true;
+  } catch (e) {
+    clearTimeout(timeoutId);
+    return false;
+  }
+}
+
+// ===== NETWORK CHECK =====
+async function checkNetwork() {
+  // Quick check 1: navigator.onLine (browser's offline flag)
+  if (!navigator.onLine) return false;
+
+  // Quick check 2: live reachability probe (google favicon, apple fallback)
+  return await probeReachability();
+}
+
+// ===== FRESH-SNAPSHOT FAST PATH =====
+// True when localStorage holds a complete, unexpired render set:
+// a user location (geolocation or IP) + the nearby-cities list for it +
+// at least one fresh weather entry. In that case a page refresh can be
+// served entirely from cache — no connectivity probe, no API calls.
+// run() remains cache-first per source, so anything that HAS expired is
+// still refreshed on demand.
+function hasFreshCachedSnapshot() {
+  try {
+    if (typeof DataCache === 'undefined') return false;
+
+    // 1. Resolvable user location from cache
+    let loc = DataCache.get('geolocation', 'geolocation');
+    if (!loc || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lon)) {
+      loc = DataCache.get('ip_location', 'ipLocation');
     }
+    if (!loc || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lon)) return false;
+
+    // 2. Fresh nearby-cities list for that location
+    const nearbyKey = `nearby_${DataCache._roundCoord(loc.lat)}_${DataCache._roundCoord(loc.lon)}`;
+    const nearby = DataCache.get(nearbyKey, 'nearby');
+    if (!Array.isArray(nearby) || nearby.length === 0) return false;
+
+    // 3. At least one fresh weather/AQI entry
+    if (!DataCache.anyValid('weatherAqi')) return false;
+
+    return true;
+  } catch {
+    return false;
   }
 }
 
 // ===== PUBLIC API =====
 function checkNetworkAndRun(runFn) {
   _pendingRunFn = runFn;
+
+  // Page-refresh no-op: when a fresh, complete cache snapshot exists, render
+  // straight from localStorage — skip the connectivity probe and every data
+  // request stays cache-gated inside run().
+  if (hasFreshCachedSnapshot()) {
+    console.log('[Network] Fresh cache snapshot present — serving from localStorage, no probe');
+    runFn();
+    return;
+  }
 
   checkNetwork().then((online) => {
     if (online) {
