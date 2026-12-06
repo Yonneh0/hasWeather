@@ -111,6 +111,10 @@ const DataCache = {
     geocode:    24 * 60 * 60 * 1000, // 24 hr
     nearby:     15 * 60 * 1000,   // 15 min (aligned with weather)
     ipLocation: 24 * 60 * 60 * 1000, // 24 hr
+    // Must match the type used by DataCache.set('ip_address', ip, 'ipAddress')
+    // in utils.js — without a TTL entry here, get() treats the entry as
+    // unknown-type, drops it, and IP-change detection never fires.
+    ipAddress:  24 * 60 * 60 * 1000, // 24 hr
     geolocation: 24 * 60 * 60 * 1000, // 24 hr
 
     // NWS general data
@@ -279,6 +283,45 @@ const DataCache = {
   // Invalidate a specific cache key by type
   invalidate(key) {
     localStorage.removeItem(`hasw_cache_${key}`);
+  },
+
+  // True if at least one unexpired entry of the given type exists.
+  // Used by the startup fast path: if a fresh weather snapshot is cached,
+  // the page can render entirely from localStorage without probing the network.
+  anyValid(type) {
+    try {
+      const ttl = this.TTL[type];
+      if (ttl == null) return false;
+      const now = Date.now();
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith('hasw_cache_')) continue;
+        let entry;
+        try { entry = JSON.parse(localStorage.getItem(k)); } catch { continue; }
+        if (entry && entry.type === type && (now - entry.timestamp) <= ttl) return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  },
+
+  // Drop ALL cached API data (cache entries + LRU indexes). Used by the
+  // manual refresh button so an explicit user refresh truly re-fetches.
+  // User preferences (unit, radar overlay choice, NWS toggles, game state)
+  // live under different key families and are NOT touched here.
+  invalidateAll() {
+    try {
+      const toRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('hasw_cache_') || k.startsWith('hasw_lru_'))) toRemove.push(k);
+      }
+      for (const k of toRemove) localStorage.removeItem(k);
+      console.log(`[Cache] invalidateAll — removed ${toRemove.length} keys`);
+    } catch (e) {
+      console.error('[Cache] invalidateAll failed:', e);
+    }
   },
 
 };
