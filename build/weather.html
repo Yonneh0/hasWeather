@@ -2948,10 +2948,10 @@ body.nws-ghost-off .hour-nws {
 <ul>
   <li>Multiple city monitoring in a responsive grid layout (configurable up to 6 cities)</li>
   <li>Dual data source architecture: Open-Meteo as base for all cities, NWS as supplemental where available (enhanced mode)</li>
-  <li>Weather data from Open-Meteo API (temperature, humidity, wind, precipitation, UV index, visibility, surface pressure, air quality, 24-hour hourly forecast) + NWS API (current conditions, hourly forecast, alerts)</li>
+  <li>Weather data from Open-Meteo API (temperature, humidity, wind, precipitation, UV index, visibility, surface pressure, air quality, 24-hour hourly forecast) + NWS API (current conditions, hourly forecast)</li>
   <li>Radar imagery from NOAA/NCEP GeoServer WMS — current MRMS base reflectivity image displayed as a page background with white-to-transparent processing</li>
   <li><strong>Radar Marker Toggle</strong> — Click the 👁 button (next to the radar overlay selector) to switch between city cards and small map markers overlaid on the radar image. City cards animate outward from their positions while markers fade in at their exact geographic locations. Markers are pixel-perfect, centered on the user's location, and positioned using percentage-based coordinates within a 512×512 container scaled to match the background image. City names and distances are always visible on markers; hover reveals additional info. Background weather updates continue uninterrupted in either view.</li>
-  <li>localStorage-based caching with configurable TTLs per data type (15 min for weather/AQI, 24h for geocoding/IP, 10 min for nearby cities) and LRU eviction (default: 500 entries per type)</li>
+  <li>localStorage-based caching with configurable TTLs per data type (15 min for weather/AQI/nearby, 24h for IP location) and LRU eviction (default: 500 entries per type)</li>
   <li>Nearby city discovery via Nominatim with bearing-based diversity selection (automatic display of up to 6 nearest cities, Open-Meteo feature_code categorization for state capitals, regional capitals, nearest cities)</li>
   <li>°F/°C unit toggle with debouncing</li>
   <li>Animated SVG weather icons (20+ weather types with glow, rotation, drift, shake, bob, and particle animations)</li>
@@ -2974,7 +2974,7 @@ body.nws-ghost-off .hour-nws {
 <ul>
   <li><strong>Frontend:</strong> Vanilla HTML5, CSS3, JavaScript (ES6+)</li>
   <li><strong>Build:</strong> Node.js (no frameworks, no npm packages required at runtime)</li>
-  <li><strong>Weather Data:</strong> <a href="https://open-meteo.com/">Open-Meteo API</a> (forecast + current) + <a href="https://api.weather.gov/">NWS API</a> (current conditions, hourly forecast, alerts)</li>
+  <li><strong>Weather Data:</strong> <a href="https://open-meteo.com/">Open-Meteo API</a> (forecast + current) + <a href="https://api.weather.gov/">NWS API</a> (current conditions, hourly forecast)</li>
   <li><strong>Air Quality:</strong> <a href="https://open-meteo.com/air-quality-api">Open-Meteo Air Quality API</a></li>
   <li><strong>Radar Imagery:</strong> <a href="https://opengeo.ncep.noaa.gov/geoserver/conus/">NOAA/NCEP GeoServer WMS</a> — selectable overlay layers (Base Reflectivity, Composite Reflectivity/QCD, Echo Tops, Precipitation Type) via header combo box (in a button bar with the 👁 radar marker toggle); radar image is always centered on the user's location as a single non-tiled background with white pixels made transparent</li>
   <li><strong>Geocoding:</strong> <a href="https://geocoding-api.open-meteo.com/">Open-Meteo Geocoding API</a> + <a href="https://nominatim.openstreetmap.org/">Nominatim/OSM</a></li>
@@ -3012,13 +3012,13 @@ node build.js
 <h4>css/interactive.css - 384 lines - Cascading Style Sheet (css) — interactive elements (SVG weather icons, network outage panel)</h4>
 <h4>css/layout.css - 323 lines - Cascading Style Sheet (css) — core layout &amp; structural styles (header, city grid, modal, loading, text glow)</h4>
 <h4>css/main.css - 8 lines - Cascading Style Sheet (css) — entry point (imports all modular CSS)</h4>
-<h4>js/api-nws.js - 866 lines - JavaScript (js) — NWS API client</h4>
+<h4>js/api-nws.js - JavaScript (js) — NWS API client</h4>
 <ul>
-  <li>gridpoint data, observation stations, alerts, snowfall/ice accumulation parsing, sky cover, cross-source lookup with rate limiting and exponential backoff for 429 responses</li>
+  <li>gridpoint current conditions + hourly forecast, snowfall/ice accumulation parsing, sky cover, cross-source lookup with rate limiting and exponential backoff on 429/400. Observation-station / latest-observation / zone-alert / zone-forecast fetchers are implemented (Steps 5–8) but not yet wired into the UI.</li>
 </ul>
-<h4>js/api-openmeteo.js - 450 lines - JavaScript (js) — Open-Meteo weather/AQI API client</h4>
+<h4>js/api-openmeteo.js - JavaScript (js) — Open-Meteo weather/AQI API client</h4>
 <ul>
-  <li>consolidated cache keys, per-city incremental fetch, request deduplication, and cross-source NWS fallback</li>
+  <li>consolidated cache keys, batched multi-city fetching, request deduplication, and cross-source NWS fallback</li>
 </ul>
 <h4>js/api-openstreetmap.js - 184 lines - JavaScript (js) — Nominatim/OSM nearby city discovery with bearing-based diversity selection</h4>
 <h4>js/api-radar.js - 238 lines - JavaScript (js) — NOAA/NCEP GeoServer WMS radar API client</h4>
@@ -3049,7 +3049,7 @@ node build.js
 <ul>
   <li>DOM rendering (incremental OM/NWS updates, ghost NWS overlay — see <strong>Ghost Chart Overlay</strong> feature)</li>
 </ul>
-<h4>js/utils.js - 740 lines - JavaScript (js) — utility functions (unit conversion, haversine, bearing, wind compass, AQI labeling, day/night check, IP-based location, NWS bounds check, background refresh, unit toggle, location validation with TTL-based expiry)</h4>
+<h4>js/utils.js - JavaScript (js) — utility functions (unit conversion, haversine, bearing, wind compass, AQI labeling, day/night check, IP-based location, background refresh, unit toggle, location validation with TTL-based expiry)</h4>
 <h3>rag-docs/ - 7 items - Directory</h3>
 <h4>rag-docs/MET_Norway-api.md - 253 lines - Markdown Document (md) — documentation for the MET Norway API</h4>
 <h4>rag-docs/WeatherGov-Radar-API.md - 356 lines - Markdown Document (md) — documentation for the Weather.gov radar endpoints (WMS, metadata)</h4>
@@ -3083,26 +3083,25 @@ node build.js
   <tr> <td>Weather + AQI</td> <td>15 min</td> <td><code>hasw<em>cache</em>weatherAqi<em>X</em>Y</code></td></tr>
   <tr> <td>Weather (legacy)</td> <td>15 min</td> <td><code>hasw<em>cache</em>weather<em>X</em>Y</code></td></tr>
   <tr> <td>Air Quality (legacy)</td> <td>15 min</td> <td><code>hasw<em>cache</em>airQuality<em>X</em>Y</code></td></tr>
-  <tr> <td>Geocoding</td> <td>24 hours</td> <td><code>hasw<em>cache</em>geocode_X</code></td></tr>
   <tr> <td>Nearby Cities</td> <td>15 min</td> <td><code>hasw<em>cache</em>nearby<em>X</em>Y</code></td></tr>
   <tr> <td>Geolocation</td> <td>24 hours</td> <td><code>hasw<em>cache</em>geolocation</code></td></tr>
   <tr> <td>IP Location</td> <td>24 hours</td> <td><code>hasw<em>cache</em>ip_location</code></td></tr>
   <tr> <td>IP Address</td> <td>24 hours</td> <td><code>hasw<em>cache</em>ip_address</code></td></tr>
   <tr> <td>NWS Point</td> <td>15 min</td> <td><code>hasw<em>cache</em>nws<em>point</em>X_Y</code></td></tr>
   <tr> <td>NWS Gridpoint</td> <td>5–10 min</td> <td><code>hasw<em>cache</em>nws<em>grid</em>WFO<em>X</em>Y_type</code></td></tr>
-  <tr> <td>NWS City Data</td> <td>15 min</td> <td><code>hasw<em>cache</em>nws<em>X</em>Y</code></td></tr>
-  <tr> <td>NWS Observation</td> <td>5 min</td> <td><code>hasw<em>cache</em>nws<em>obs</em>STATION_ID</code></td></tr>
-  <tr> <td>NWS Alerts</td> <td>2 min</td> <td><code>hasw<em>cache</em>nws<em>alerts</em>ZONE_ID</code></td></tr>
-  <tr> <td>NWS Zone Forecast</td> <td>10 min</td> <td><code>hasw<em>cache</em>nws<em>zoneforecast</em>ZONE</code></td></tr>
+  <tr> <td>NWS Observation †</td> <td>5 min</td> <td><code>hasw<em>cache</em>nws<em>obs</em>STATION_ID</code></td></tr>
+  <tr> <td>NWS Alerts †</td> <td>2 min</td> <td><code>hasw<em>cache</em>nws<em>alerts</em>ZONE_ID</code></td></tr>
+  <tr> <td>NWS Zone Forecast †</td> <td>10 min</td> <td><code>hasw<em>cache</em>nws<em>zoneforecast</em>ZONE</code></td></tr>
   <tr> <td>Radar image</td> <td>5 min</td> <td><code>hasw<em>radar</em>overlay<em>{layer}</em>{lat}_{lon}</code></td></tr>
   <tr> <td>WMS capabilities</td> <td>50 min</td> <td><code>hasw<em>radar</em>capabilities</code></td></tr>
 </table>
+<p>† Fetchers are implemented (<code>js/api-nws.js</code> Steps 5–8) but not yet wired into the UI — these cache types are provisioned for that future work.</p>
 <p><strong>Note:</strong> Weather and AQI data now use a <strong>consolidated cache key</strong> (<code>weatherAqi<em>X</em>Y</code>) — they share the same TTL and are always fetched together, eliminating cache type conflicts. Legacy separate keys (<code>weather<em>X</em>Y</code> and <code>airQuality<em>X</em>Y</code>) remain for backward compatibility.</p>
 <h3>Refresh Semantics</h3>
 <ul>
   <li><strong>Page refresh is a no-op when cache is fresh.</strong> If localStorage holds an unexpired user location (geolocation or IP), the nearby-cities list for it, and at least one weather/AQI entry, the app skips the connectivity probe and renders entirely from cache — zero API calls until entries pass their TTL.</li>
   <li><strong>Per-source freshness.</strong> Every fetch path checks the cache first and only re-requests entries whose TTL has expired. Background refresh ticks re-run the same cache-aware pipeline; they never bulk-invalidate still-fresh data.</li>
-  <li><strong>Manual ⟳ refresh is explicit.</strong> The header refresh button clears all cached API data (weather, AQI, NWS, geocoding, IP location, radar images) so it genuinely re-fetches. User preferences (unit, radar overlay choice, NWS toggles, game high score) are preserved.</li>
+  <li><strong>Manual ⟳ refresh is explicit.</strong> The header refresh button clears all cached API data (weather/AQI, NWS, nearby cities, IP location, radar images) so it genuinely re-fetches. User preferences (unit, radar overlay choice, NWS toggles, game high score) are preserved.</li>
   <li><strong>Connectivity probes are non-metered.</strong> Reachability checks use Google's favicon and Apple's captive-portal detector (opaque <code>no-cors</code> requests) — never a data API — and are skipped entirely when a fresh cache snapshot exists.</li>
   <li><strong>Rate limits honored.</strong> NWS: 1 req/s with burst of 3, exponential backoff on 429/400 (weather.gov signals rate-limit exhaustion with HTTP 400). Open-Meteo AQI: 1 req/s with burst of 3, 429 backoff. Nominatim: ≥1.1 s between requests (OSM usage policy: max 1 req/s). Open-Meteo forecast requests are batched into one call per refresh cycle. Empty Nominatim results are negatively cached (15 min) so remote areas don't re-query on every load.</li>
 </ul>
@@ -3115,8 +3114,8 @@ node build.js
   <tr> <td><code>'enhanced'</code></td> <td>OM base + NWS supplemental (merged data)</td></tr>
 </table>
 <p>When cross-sourcing, the app checks both source caches for missing fields. For example, if NWS doesn't provide UV index or visibility, those fields are filled from OM cache. Cross-source lookups check both the consolidated <code>weatherAqi</code> key and legacy <code>weather</code> key for OM data.</p>
-<h3>Per-City Incremental Fetch</h3>
-<p>In addition to batch fetching, Open-Meteo supports <strong>per-city incremental fetch</strong> (<code>fetchWeatherForCity</code>) — used for background refresh of individual cities without re-fetching the entire city set. This also respects cross-source lookups and deduplication.</p>
+<h3>Batch Fetching</h3>
+<p>All cities are fetched in a single batched Open-Meteo request per refresh cycle (<code>fetchWeatherForCities</code>), with request deduplication for cities within 0.01° of each other. The earlier per-city incremental path was removed as dead code — every refresh path (initial load, background tick, manual ⟳) goes through the batched, cache-aware pipeline.</p>
 <h3>LRU Eviction</h3>
 <p>When the cache exceeds <code>DataCache.MAX<em>ENTRIES</em>PER<em>TYPE</code> (default: 500 entries per type), the Least Recently Used entries are evicted. The LRU list is maintained in <code>localStorage</code> as <code>hasw</em>lru<em>{type}</code> (e.g., <code>hasw</em>lru<em>weather</code>, <code>hasw</em>lru_airQuality</code>), with the most-recently-used key at the front. On every cache <code>get()</code> or <code>set()</code>, the accessed key is moved to the front of the LRU list.</p>
 <h3>Cache Architecture</h3>
@@ -3354,12 +3353,7 @@ const WMO_GRADIENTS = {
 <script>
 // ===== DATA CACHE =====
 // Unified cache for ALL API calls with configurable TTL per type and LRU eviction
-
-// NWS cache key — used by cross-source lookups to check for cached NWS data.
-// Defined here (before utils.js) so it's available when the NWS toggle code runs.
-function nwsCacheKey(lat, lon) {
-  return `nws_${DataCache._roundCoord(lat)}_${DataCache._roundCoord(lon)}`;
-}
+// Cache keys use type-specific prefixes: nws_point_, nws_grid_, weatherAqi_, etc.
 
 // ===== LOG COUNTERS =====
 const _logCounter = { hits: 0, misses: 0, sets: 0, evictions: 0 };
@@ -3380,7 +3374,8 @@ function DataCacheLogSummary(context) {
 
 // ===== NWS RATE LIMITER =====
 // NWS API limit: 1 request/second, burst of 3.
-// Moved here (before utils.js) so isNwsBoundsAvailable can use it during initial page load.
+// Lives here (before utils.js/api-nws.js) so every NWS caller shares one
+// limiter instance regardless of script load order.
 const RATE_LIMITER_POLL_INTERVAL_MS = 50;
 
 const _nwsRateLimiter = {
@@ -3457,12 +3452,16 @@ const DataCache = {
   // Max cache entries per type before LRU eviction
   MAX_ENTRIES_PER_TYPE: 500,
 
-  // TTLs in milliseconds — grouped by category
+  // TTLs in milliseconds — grouped by category.
+  // IMPORTANT: every type passed to DataCache.get/set MUST have an entry
+  // here. get() treats unknown types as expired and DELETES the entry, so a
+  // missing TTL silently disables caching for that source. (This is what
+  // happened to 'weatherAqi' — the consolidated weather cache never hit.)
   TTL: {
     // Non-NWS sources
-    weather:     15 * 60 * 1000,   // 15 min
-    airQuality:  15 * 60 * 1000,   // 15 min
-    geocode:    24 * 60 * 60 * 1000, // 24 hr
+    weatherAqi:  15 * 60 * 1000,   // 15 min — consolidated weather+AQI (primary)
+    weather:     15 * 60 * 1000,   // 15 min — legacy per-source keys
+    airQuality:  15 * 60 * 1000,   // 15 min — legacy per-source keys
     nearby:     15 * 60 * 1000,   // 15 min (aligned with weather)
     ipLocation: 24 * 60 * 60 * 1000, // 24 hr
     // Must match the type used by DataCache.set('ip_address', ip, 'ipAddress')
@@ -3476,38 +3475,13 @@ const DataCache = {
     nwsForecast:   10 * 60 * 1000,   // 10 min
     nwsHourly:      5 * 60 * 1000,   // 5 min
     nwsCurrent:    10 * 60 * 1000,   // 10 min
+
+    // NWS — fetchers implemented but NOT yet wired into the UI
+    // (api-nws.js Steps 5–8: observation stations, latest observation,
+    //  zone alerts, zone forecast). Keep these TTLs in sync if wired up.
     nwsObservation: 5 * 60 * 1000,   // 5 min
-
-    // NWS alerts & products
-    nwsAlerts:          2 * 60 * 1000,   // 2 min
-    nwsActiveAlerts:    2 * 60 * 1000,   // 2 min
-    nwsZoneForecast:   10 * 60 * 1000,   // 10 min
-    nwsCityData:       10 * 60 * 1000,   // 10 min
-    nwsProducts:       10 * 60 * 1000,   // 10 min
-    nwsAviation:       10 * 60 * 1000,   // 10 min
-    nwsObsLatest:       5 * 60 * 1000,   // 5 min
-    nwsObsHistorical:   5 * 60 * 1000,   // 5 min
-
-    // NWS radar data
-    nwsRadar:         5 * 60 * 1000,   // 5 min
-    nwsGrid:          10 * 60 * 1000,   // 10 min
-    nwsStations:     30 * 60 * 1000,   // 30 min
-
-    // NWS metadata (lists)
-    nwsAlertTypes:        60 * 60 * 1000,  // 60 min
-    nwsProductTypes:      60 * 60 * 1000,  // 60 min
-    nwsProductLocations:  60 * 60 * 1000,  // 60 min
-    nwsRadarServers:      60 * 60 * 1000,  // 60 min
-    nwsRadarStations:     60 * 60 * 1000,  // 60 min
-
-    // NWS metadata (entities)
-    nwsZone:    15 * 60 * 1000,   // 15 min
-    nwsCounty:  15 * 60 * 1000,   // 15 min
-    nwsOffice:  15 * 60 * 1000,   // 15 min
-    nwsOffices: 15 * 60 * 1000,   // 15 min
-
-    // NWS static reference
-    nwsGlossary: 24 * 60 * 60 * 1000, // 24 hr
+    nwsAlerts:      2 * 60 * 1000,   // 2 min
+    nwsZoneForecast: 10 * 60 * 1000, // 10 min
   },
 
   // Round coordinates to 2 decimal places (~1km accuracy) for cache key grouping
@@ -3828,7 +3802,7 @@ function isDaytime(hour, sunrise, sunset) {
 }
 
 // — Location —
-// Pending promise to prevent concurrent fetches (similar pattern to _nwsBoundsCache)
+// Pending promise to prevent concurrent fetches
 let _locationPendingPromise = null;
 // Timers for background location refresh
 let _ipLocationRefreshTimer = null;
@@ -4272,44 +4246,6 @@ function stopAllLocationRefresh() {
   console.log('[Location] Stopping all location timers');
   stopIpLocationRefresh();
   stopGeolocationRefresh();
-}
-
-// — NWS Bounds Check —
-const _nwsBoundsCache = {};
-const NWS_BOUNDS_CACHE_TTL_MS = 60 * 60 * 1000;
-
-async function isNwsBoundsAvailable(lat, lon) {
-  const key = `${DataCache._roundCoord(lat)},${DataCache._roundCoord(lon)}`;
-  if (key in _nwsBoundsCache) {
-    const entry = _nwsBoundsCache[key];
-    if (typeof entry === 'object' && !entry.then && 'value' in entry) {
-      if (Date.now() < entry.expiresAt) return entry.value;
-      delete _nwsBoundsCache[key];
-    } else {
-      return Promise.resolve(entry).catch(() => {
-        delete _nwsBoundsCache[key];
-        return isNwsBoundsAvailable(lat, lon);
-      });
-    }
-  }
-  const promise = (async () => {
-    // Rate-limit the bounds check through the global NWS rate limiter
-    await _nwsRateLimiter.waitForSlot();
-    try {
-      const data = await (await fetch(`${NWS_API}/points/${lat},${lon}`)).json();
-      const props = data?.properties || {};
-      return !!(props.gridId || props.cwa) && !!props.gridX && !!props.gridY;
-    } catch (err) {
-      // Only return false for 404 (outside coverage). Network errors propagate
-      // so the caller can retry or handle them.
-      console.warn(`[NWS bounds] ${key}: ${err.message}`);
-      throw err;
-    }
-  })();
-  _nwsBoundsCache[key] = promise;
-  const result = await promise;
-  _nwsBoundsCache[key] = { value: result, expiresAt: Date.now() + NWS_BOUNDS_CACHE_TTL_MS };
-  return result;
 }
 
 // — Background Refresh —
@@ -5054,52 +4990,6 @@ function clearPendingWeatherFetch(key) {
   _pendingWeatherFetch.delete(key);
 }
 
-// ===== PER-CITY WEATHER FETCH (for incremental updates) =====
-async function fetchWeatherForCity(city) {
-  const cacheKey = weatherAqiCacheKey(city.latitude, city.longitude);
-  const cached = DataCache.get(cacheKey, 'weatherAqi');
-  if (cached) {
-    return { ...city, source: 'open-meteo', weather: cached.weather, aqi: cached.aqi };
-  }
-  const crossSource = crossSourceGetWeather(city.latitude, city.longitude);
-  if (crossSource && crossSource.data.weather) {
-    return { ...city, source: crossSource.source, weather: crossSource.data.weather, aqi: {} };
-  }
-  try {
-    // Note: no rate limiter needed for weather API — the AQI rate limiter is only for air-quality-api.open-meteo.com
-    const weatherUrl = `${WEATHER_API}?latitude=${city.latitude}&longitude=${city.longitude}&${WEATHER_CURRENT_PARAMS}&${WEATHER_HOURLY_PARAMS}&${WEATHER_OPTIONS_PARAMS}`;
-    const weatherRes = await retryWithBackoff(() => fetch(weatherUrl));
-    if (!weatherRes.ok) {
-      // Don't cache null results — return them without caching so re-fetch happens next time
-      return { ...city, source: 'open-meteo', weather: null, aqi: {} };
-    }
-    const weatherAll = await weatherRes.json();
-
-    const cityWeather = {
-      current: weatherAll.current || {},
-      hourly: weatherAll.hourly || { time: [] },
-      tzOffsetSec: weatherAll.utc_offset_seconds ?? null,
-    };
-    await _aqiRateLimiter.waitForSlot();
-    const aqiUrl = `${AIR_QUALITY_API}?latitude=${city.latitude}&longitude=${city.longitude}&${AQI_CURRENT_PARAMS}&timezone=auto`;
-    const aqiRes = await retryWithBackoff(() => fetch(aqiUrl));
-    let aqiData = null;
-    if (aqiRes.ok) {
-      try { aqiData = await aqiRes.json(); } catch { aqiData = null; }
-    } else {
-      console.warn(`[fetchWeatherForCity] AQI API error ${aqiRes.status} for ${city.name} — continuing without air quality data`);
-    }
-
-    const cityAqi = parseAqiFields(aqiData);
-    DataCache.set(cacheKey, { weather: cityWeather, aqi: cityAqi }, 'weatherAqi');
-    return { ...city, source: 'open-meteo', weather: cityWeather, aqi: cityAqi };
-  } catch (err) {
-    console.error(`[fetchWeatherForCity] Failed for ${city.name}:`, err);
-    // Don't cache null results on error — leave them uncached so next refresh re-fetches
-    return { ...city, source: 'open-meteo', weather: null, aqi: {} };
-  }
-}
-
 // ===== AQI BACKFILL =====
 // Cards served from the consolidated cache or from NWS cross-source data can
 // end up with no air-quality payload (the cross-source branch never fetched
@@ -5821,40 +5711,9 @@ async function resolvePoint(lat, lon) {
   }
 }
 
-// Step 2: Fetch 12-hour forecast
-async function fetchForecast(wfo, x, y) {
-  const cacheKey = nwsGridCacheKey(wfo, x, y, 'forecast');
-  const cached = DataCache.get(cacheKey, 'nwsForecast');
-  if (cached) return cached;
-
-  const url = `${NWS_API}/gridpoints/${wfo}/${x},${y}/forecast?units=us`;
-  const data = await nwsFetch(url);
-
-  const periods = (data?.properties?.periods || []).map(p => ({
-    number: p.number,
-    name: p.name,
-    startTime: p.startTime,
-    endTime: p.endTime,
-    isDaytime: p.isDaytime,
-    temperature: p.temperature,
-    temperatureUnit: p.temperatureUnit,
-    temperatureTrend: p.temperatureTrend,
-    probabilityOfPrecipitation: p.probabilityOfPrecipitation?.value ?? null,
-    // NWS returns dewpoint in Celsius even with units=us
-    dewpoint: p.dewpoint?.value != null ? convertObsTempToF(p.dewpoint.value, p.dewpoint.unitCode) : null,
-    dewpointUnit: p.dewpoint?.unitCode == null ? 'F' : p.dewpoint.unitCode,
-    windSpeed: parseWindSpeedString(p.windSpeed),
-    windSpeedUnit: 'mph',
-    windGust: parseWindSpeedString(p.windGust),
-    windGustUnit: 'mph',
-    windDirection: p.windDirection,
-    shortForecast: p.shortForecast,
-    detailedForecast: p.detailedForecast,
-  }));
-
-  DataCache.set(cacheKey, periods, 'nwsForecast');
-  return periods;
-}
+// Step 2 (12-hour text forecast via /gridpoints/.../forecast) was removed as
+// dead code — superseded by Step 3's structured hourly feed, which is what
+// fetchForCity actually uses. Step numbers are historical; gaps are intentional.
 
 // Step 3: Fetch hourly forecast
 async function fetchHourlyForecast(wfo, x, y) {
@@ -6589,38 +6448,6 @@ async function fetchAvailableRadarLayers(lat, lon) {
   }
 }
 
-// ===== SINGLE-IMAGE CACHE (localStorage) =====
-function getRadarCacheKey(lat, lon) {
-  return `hasw_radar_current_${lat.toFixed(4)}_${lon.toFixed(4)}`;
-}
-
-function getCachedRadarImage(lat, lon) {
-  try {
-    const key = getRadarCacheKey(lat, lon);
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const entry = JSON.parse(raw);
-    // Check TTL
-    if (Date.now() - entry.timestamp > RADAR_CACHE_TTL) {
-      localStorage.removeItem(key);
-      return null;
-    }
-    return entry.dataUrl;
-  } catch {
-    return null;
-  }
-}
-
-function cacheRadarImage(lat, lon, dataUrl) {
-  try {
-    const key = getRadarCacheKey(lat, lon);
-    localStorage.setItem(key, JSON.stringify({
-      dataUrl,
-      timestamp: Date.now(),
-    }));
-  } catch { /* storage full — ignore */ }
-}
-
 // ===== FETCH =====
 async function fetchRadarImageFromWMS(url) {
   const controller = new AbortController();
@@ -6755,15 +6582,9 @@ function clearRadarCaches() {
   return removed;
 }
 
-// Legacy: keep fetchCurrentRadarImage for backward compat — uses 'base' layer
-async function fetchCurrentRadarImage(lat, lon) {
-  return await fetchRadarImageForOverlay(lat, lon, 'conus_bref_qcd');
-}
-
 // Make available globally
 window.fetchRadarImageForOverlay = fetchRadarImageForOverlay;
 window.fetchAvailableRadarLayers = fetchAvailableRadarLayers;
-window.fetchCurrentRadarImage = fetchCurrentRadarImage;
 window.clearRadarCaches = clearRadarCaches;
 window.RADAR_LAYERS = RADAR_LAYERS;
 window.RADAR_DEFAULT_OVERLAY = RADAR_DEFAULT_OVERLAY;
