@@ -787,14 +787,17 @@ async function refresh() {
   // Stop existing background timers before re-fetching
   stopBackgroundRefresh();
 
-  DataCache.invalidate('ip_location');
-  DataCache.invalidate('ip_address');
+  // Explicit user refresh = "give me fresh data now". Drop ALL cached API
+  // data (weather, AQI, NWS, geocoding, IP/geolocation, radar images) so
+  // run() genuinely re-fetches instead of serving localStorage hits.
+  // User preferences live under unrelated keys (hasw_radar_overlay choice,
+  // hasW_nwsActive, hasW_donkeyHighScore, donkeySoundEnabled) and survive.
+  // Rate limiters (NWS 1 req/s, AQI 1 req/s, Nominatim 1 req/s) keep the
+  // resulting burst within API policy.
+  DataCache.invalidateAll();
+  clearRadarCaches();
   _nearbyCache = null;
   _nearbyCacheTime = 0;
-  if (userLocation) {
-    const nearbyKey = `nearby_${DataCache._roundCoord(userLocation.lat)}_${DataCache._roundCoord(userLocation.lon)}`;
-    DataCache.invalidate(nearbyKey);
-  }
 
   await run();
 
