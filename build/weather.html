@@ -2946,135 +2946,132 @@ body.nws-ghost-off .hour-nws {
 </ul>
 <h2>Features</h2>
 <ul>
-  <li>Multiple city monitoring in a responsive grid layout (configurable up to 6 cities)</li>
+  <li>Multiple city monitoring in a responsive grid layout (up to 6 cities — <code>MAX_CITIES</code> in <code>js/constants.js</code>)</li>
   <li>Dual data source architecture: Open-Meteo as base for all cities, NWS as supplemental where available (enhanced mode)</li>
   <li>Weather data from Open-Meteo API (temperature, humidity, wind, precipitation, UV index, visibility, surface pressure, air quality, 24-hour hourly forecast) + NWS API (current conditions, hourly forecast)</li>
-  <li>Radar imagery from NOAA/NCEP GeoServer WMS — current MRMS base reflectivity image displayed as a page background with white-to-transparent processing</li>
+  <li>Radar imagery from NOAA/NCEP GeoServer WMS — selectable overlay layers (default: QCD Composite Reflectivity) displayed as a page background with white-to-transparent processing</li>
   <li><strong>Radar Marker Toggle</strong> — Click the 👁 button (next to the radar overlay selector) to switch between city cards and small map markers overlaid on the radar image. City cards animate outward from their positions while markers fade in at their exact geographic locations. Markers are pixel-perfect, centered on the user's location, and positioned using percentage-based coordinates within a 512×512 container scaled to match the background image. City names and distances are always visible on markers; hover reveals additional info. Background weather updates continue uninterrupted in either view.</li>
   <li>localStorage-based caching with configurable TTLs per data type (15 min for weather/AQI/nearby, 24h for IP location) and LRU eviction (default: 500 entries per type)</li>
-  <li>Nearby city discovery via Nominatim with bearing-based diversity selection (automatic display of up to 6 nearest cities, Open-Meteo feature_code categorization for state capitals, regional capitals, nearest cities)</li>
+  <li>Nearby city discovery via Nominatim with bearing-based diversity selection (automatic display of up to 6 nearest cities, search-radius expansion when results are short)</li>
   <li>°F/°C unit toggle with debouncing</li>
   <li>Animated SVG weather icons (20+ weather types with glow, rotation, drift, shake, bob, and particle animations)</li>
   <li>Canvas-based charts — merged chart (temperature area fill + precipitation bars + wind line), combined chart (humidity fill + wind line + precipitation bars) with live min/max/avg stats, and ghost NWS overlay charts</li>
-  <li>Automatic API retry with exponential backoff (3 retries, 1s/2s/4s) for network resilience</li>
+  <li>Automatic API retry with exponential backoff for network resilience (Open-Meteo: 3 retries, 1s/2s/4s; NWS rate-limit responses: 2s/4s/8s)</li>
   <li>Automatic geolocation via browser Geolocation API, falling back to ipinfo.io IP-based lookup</li>
   <li>Wind compass display with directional arrows</li>
   <li>Day/night aware UI theming (dynamic city backgrounds based on current weather code)</li>
-  <li>Debug quick-select buttons for common test locations</li>
+  <li>Debug location quick-select dropdown for common test locations</li>
   <li>Particle canvas background animation</li>
   <li>Network outage detection on initial load with comical animated error panel, progress bar, and auto-retry cycle</li>
   <li><strong>Local Sensor Bar</strong> — Real-time local weather station data display (temperature, feels-like, dewpoint, wind speed/gust/direction, humidity, pressure, GPS coordinates, UV index, visibility, rainfall, solar radiation, soil moisture) with auto-refresh and TTL expiry</li>
   <li><strong>Ghost Chart Overlay</strong> — When NWS data is available, parallel NWS data shown as blue-tinted ghost elements: ghost temperature, ghost weather icon, ghost details grid values, ghost hourly forecast, and ghost merged chart canvas</li>
   <li><strong>Cross-source Data Model</strong> — Three states: <code>open-meteo</code> (OM-only), <code>nws</code> (NWS-only), <code>enhanced</code> (OM base + NWS supplemental). Field-level merging where missing OM fields are filled from NWS cache and vice versa</li>
   <li><strong>Donkey Runner Minigame</strong> — Chrome dinosaur-style endless runner with extensive features: animated donkey character, backflip on rare jumps, double-jump with fart sound effect, stumble mechanic (donkey trips for 2 seconds), property damage bonus (+100 points when knocking obstacles while stumbling), near-miss detection (+50 points), snarky message system (50+ messages across 20 event types), procedural sound effects (jump, double-jump/fart, game over, milestone, near-miss, land, ceiling), day/night cycle, air-based obstacles (jet, falling rock, drone), obstacle count tracking on game over screen with SVG icons, post-game stats breakdown (run time, air time, jump stats), corner stat blocks, sound toggle with localStorage persistence</li>
+  <li><strong>Donkey Runner cheat system</strong> — four toggleable cheats via the "Donkey Cheats" button (god mode, luck floor at 25%, no dumb-luck score penalty, unlimited double-jump); state persists in localStorage (<code>donkey_cheats</code>)</li>
   <li><strong>About Panel</strong> — Click the <code>?</code> button in the header to open a floating VT100-terminal-styled panel with green-on-black CRT styling, scanline effects, and flicker animation. The panel renders the full README.md content (headings, lists, tables, code blocks) parsed at build time by <code>build.js</code>, so it works perfectly from <code>file:///</code> with zero fetch/XHR/CORS. Styled to match the Donkey Runner game panel aesthetic with a close button.</li>
   <li>Zero external dependencies — pure vanilla HTML/CSS/JS</li>
 </ul>
 <h2>Tech Stack</h2>
 <ul>
   <li><strong>Frontend:</strong> Vanilla HTML5, CSS3, JavaScript (ES6+)</li>
-  <li><strong>Build:</strong> Node.js (no frameworks, no npm packages required at runtime)</li>
+  <li><strong>Build:</strong> Node.js (only dependency is html-minifier-terser, build-time only; no frameworks, nothing required at runtime)</li>
   <li><strong>Weather Data:</strong> <a href="https://open-meteo.com/">Open-Meteo API</a> (forecast + current) + <a href="https://api.weather.gov/">NWS API</a> (current conditions, hourly forecast)</li>
   <li><strong>Air Quality:</strong> <a href="https://open-meteo.com/air-quality-api">Open-Meteo Air Quality API</a></li>
   <li><strong>Radar Imagery:</strong> <a href="https://opengeo.ncep.noaa.gov/geoserver/conus/">NOAA/NCEP GeoServer WMS</a> — selectable overlay layers (Base Reflectivity, Composite Reflectivity/QCD, Echo Tops, Precipitation Type) via header combo box (in a button bar with the 👁 radar marker toggle); radar image is always centered on the user's location as a single non-tiled background with white pixels made transparent</li>
-  <li><strong>Geocoding:</strong> <a href="https://geocoding-api.open-meteo.com/">Open-Meteo Geocoding API</a> + <a href="https://nominatim.openstreetmap.org/">Nominatim/OSM</a></li>
+  <li><strong>Geocoding:</strong> <a href="https://nominatim.openstreetmap.org/">Nominatim/OSM</a> (nearby-city search)</li>
   <li><strong>Location:</strong> Browser Geolocation API, <a href="https://ipinfo.io/">ipinfo.io</a> (fallback)</li>
   <li><strong>Chart Rendering:</strong> Canvas-based custom implementation</li>
 </ul>
 <h2>Getting Started</h2>
-<p>Just open <code>weather-prod.html</code> in your browser. That's it. No install, no server, no nonsense.</p>
-<pre><code>file:///path/to/weather.html
+<p>Grab a prebuilt file from <code>build/</code> and open it in your browser. That's it. No install, no server, no nonsense.</p>
+<pre><code># Minified production build (smallest)
+file:///path/to/hasWeather/build/weather-prod.html
+
+# — or — the readable single-file build (same features, comments intact)
+file:///path/to/hasWeather/build/weather.html
 </code></pre>
-<p>Alternatively, if you want to build from source (see <a href="#building">Building</a> below):</p>
-<pre><code># Open index.html directly for development
-file:///path/to/index.html
+<p>The Donkey Runner minigame ships as its own page: <code>build/donkey-prod.html</code> (minified) or <code>build/donkey-full.html</code>.</p>
+<p>For development, open <code>index.html</code> directly — it loads <code>css/</code> and <code>js/</code> unbundled, no build step needed:</p>
+<pre><code>file:///path/to/hasWeather/index.html
 </code></pre>
 <h2>Building</h2>
-<p>The build script (<code>build.js</code>) inlines all CSS and JS into a single self-contained <code>weather.html</code> file. This is the release product — everything in one file, no external dependencies.</p>
-<pre><code># Via npm
-npm run build
+<p>The build script (<code>build.js</code>) inlines all CSS/JS into self-contained single-file builds under <code>build/</code>, parses <code>README.md</code> via <code>markdownToHtml()</code>, and injects the rendered content into the About-panel markers.</p>
+<pre><code># First time only — installs the prod-minifier dependency
+npm install
 
-# Or directly with Node
-node build.js
+# Then
+npm run build      # or: node build.js
 </code></pre>
-<p>Output: <code>weather.html</code> — the one true file.</p>
+<p>All five outputs land in <code>build/</code>:</p>
+<table>
+  <tr> <th>File</th> <th>Contents</th></tr>
+  <tr> <td><code>weather.html</code></td> <td>Readable single-file build — the one true file (comments preserved)</td></tr>
+  <tr> <td><code>weather-full.html</code></td> <td>Same, plus the favicon embedded as base64</td></tr>
+  <tr> <td><code>weather-prod.html</code></td> <td>Minified production build (smallest, no embedded favicon)</td></tr>
+  <tr> <td><code>donkey-full.html</code></td> <td>Donkey Runner minigame, unminified</td></tr>
+  <tr> <td><code>donkey-prod.html</code></td> <td>Donkey Runner minigame, minified</td></tr>
+</table>
+<p>After writing, <code>build.js</code> automatically git-commits the <code>build/</code> output (if a git repo is present; a failed commit is logged, not fatal).</p>
 <h2>Project Structure (hasWeather/)</h2>
-<h4>css/about.css - 394 lines — Cascading Style Sheet (css)</h4>
+<p>&gt; Per-file summaries below were originally generated by <code>project-tree.js</code> (a one-off</p>
+<p>&gt; directory-tree script, not wired into the build). Line/byte counts have been removed</p>
+<p>&gt; because they go stale on every edit; descriptions are maintained by hand.</p>
+<h3>css/</h3>
 <ul>
-  <li>About panel VT100 terminal styling (see <strong>About Panel</strong> feature)</li>
+  <li><strong>about.css</strong> — About panel VT100 terminal styling (see <strong>About Panel</strong> feature)</li>
+  <li><strong>base.css</strong> — reset &amp; base styles (body, particle-canvas)</li>
+  <li><strong>card-components.css</strong> — card display components (city card, hourly forecast, canvas charts)</li>
+  <li><strong>donkey-runner.css</strong> — minigame panel styling &amp; animations (see <strong>Donkey Runner Minigame</strong> feature)</li>
+  <li><strong>interactive.css</strong> — interactive elements (SVG weather icons, network outage panel)</li>
+  <li><strong>layout.css</strong> — core layout &amp; structural styles (header, city grid, modal, loading, text glow)</li>
+  <li><strong>main.css</strong> — entry point (imports all modular CSS)</li>
 </ul>
-<h4>css/base.css - 28 lines - Cascading Style Sheet (css) — reset &amp; base styles (body, particle-canvas)</h4>
-<h4>css/card-components.css - 912 lines - Cascading Style Sheet (css) — card display components (city card, hourly forecast, canvas charts)</h4>
-<h4>css/donkey-runner.css - 793 lines — Cascading Style Sheet (css)</h4>
+<h3>js/ (loaded in this order by index.html — order matters)</h3>
 <ul>
-  <li>Minigame panel styling &amp; animations (see <strong>Donkey Runner Minigame</strong> feature)</li>
+  <li><strong>api-nws.js</strong> — NWS API client: gridpoint current conditions + hourly forecast, snowfall/ice accumulation parsing, sky cover, cross-source lookup with rate limiting and exponential backoff on 429/400. Observation-station / latest-observation / zone-alert / zone-forecast fetchers are implemented (Steps 5–8) but not yet wired into the UI.</li>
+  <li><strong>api-openmeteo.js</strong> — Open-Meteo weather/AQI client: consolidated cache keys, batched multi-city fetching, request deduplication, and cross-source NWS fallback.</li>
+  <li><strong>api-openstreetmap.js</strong> — Nominatim/OSM nearby city discovery with bearing-based diversity selection.</li>
+  <li><strong>api-radar.js</strong> — NOAA/NCEP GeoServer WMS radar client: multi-overlay fetch with per-layer localStorage caching, GetCapabilities layer discovery, white-to-transparent processing.</li>
+  <li><strong>cache.js</strong> — DataCache: localStorage caching with configurable TTLs per type and LRU eviction, NWS toggle state persistence.</li>
+  <li><strong>charts.js</strong> — Canvas chart rendering (merged chart, combined chart, ghost NWS overlay charts — see <strong>Ghost Chart Overlay</strong> feature).</li>
+  <li><strong>constants.js</strong> — shared constants (WMO codes &amp; gradients).</li>
+  <li><strong>donkey-runner.js</strong> — Donkey Runner minigame engine (see <strong>Donkey Runner Minigame</strong> feature for details).</li>
+  <li><strong>icons.js</strong> — animated SVG weather icons.</li>
+  <li><strong>local-sensor.js</strong> — Local Sensor Bar data display and configuration (see <strong>Local Sensor Bar</strong> feature).</li>
+  <li><strong>main.js</strong> — entry point (app initialization, radar marker toggle, game toggle — see <strong>Radar Marker Toggle</strong> and <strong>Donkey Runner Minigame</strong> features).</li>
+  <li><strong>network-monitor.js</strong> — network outage detection, animated error panel, auto-retry.</li>
+  <li><strong>render.js</strong> — DOM rendering (incremental OM/NWS updates, ghost NWS overlay — see <strong>Ghost Chart Overlay</strong> feature).</li>
+  <li><strong>utils.js</strong> — utility functions (unit conversion, haversine, bearing, wind compass, AQI labeling, day/night check, IP-based location, background refresh, unit toggle, location validation with TTL-based expiry).</li>
 </ul>
-<h4>css/interactive.css - 384 lines - Cascading Style Sheet (css) — interactive elements (SVG weather icons, network outage panel)</h4>
-<h4>css/layout.css - 323 lines - Cascading Style Sheet (css) — core layout &amp; structural styles (header, city grid, modal, loading, text glow)</h4>
-<h4>css/main.css - 8 lines - Cascading Style Sheet (css) — entry point (imports all modular CSS)</h4>
-<h4>js/api-nws.js - JavaScript (js) — NWS API client</h4>
+<h3>rag-docs/ — reference documentation for external APIs (not bundled into builds)</h3>
 <ul>
-  <li>gridpoint current conditions + hourly forecast, snowfall/ice accumulation parsing, sky cover, cross-source lookup with rate limiting and exponential backoff on 429/400. Observation-station / latest-observation / zone-alert / zone-forecast fetchers are implemented (Steps 5–8) but not yet wired into the UI.</li>
+  <li><strong>MET_Norway-api.md</strong> — documentation for the MET Norway API</li>
+  <li><strong>WeatherGov-Radar-API.md</strong> — documentation for the Weather.gov radar endpoints (WMS, metadata)</li>
+  <li><strong>air-quality-api.md</strong> — documentation for the air-quality endpoint</li>
+  <li><strong>alternate-weather-apis.md</strong> — list of alternative weather APIs</li>
+  <li><strong>geocoding-api.md</strong> — documentation for the geocoding endpoint (reference only — the app uses Nominatim)</li>
+  <li><strong>weather-forecast-api.md</strong> — documentation for the weather forecast endpoint</li>
+  <li><strong>weather.gov-api.md</strong> — documentation for the NWS API endpoint</li>
 </ul>
-<h4>js/api-openmeteo.js - JavaScript (js) — Open-Meteo weather/AQI API client</h4>
+<h3>Root</h3>
 <ul>
-  <li>consolidated cache keys, batched multi-city fetching, request deduplication, and cross-source NWS fallback</li>
+  <li><strong>.gitignore</strong> — ignores <code>node_modules/</code> and <code>changes.diff</code></li>
+  <li><strong>AGENTS.md</strong> — I wouldn't let your agent read this. Very bad advice.</li>
+  <li><strong>README.md</strong> — you are here (injected into the About panel at build time)</li>
+  <li><strong>build.js</strong> — build script: inlines CSS/JS, parses README.md via <code>markdownToHtml()</code> into the About-panel markers, writes all five outputs to <code>build/</code>, then auto-commits them</li>
+  <li><strong>donkey.html</strong> — Donkey Runner source page: loads <code>js/donkey-runner.js</code> and contains the cheat system (four cheats, persisted as <code>donkey_cheats</code>)</li>
+  <li><strong>donkey-readme.md / donkey-gameplay.md</strong> — minigame docs, injected into the donkey builds at build time</li>
+  <li><strong>favicon.ico</strong> — site favicon (ICO)</li>
+  <li><strong>has.png</strong> — Half-Assed Solutions Official Unoffocial Mascott</li>
+  <li><strong>hasWeather-low.png</strong> — favicon, minimized, in png flavor — this is the one embedded as base64 in <code>weather-full.html</code></li>
+  <li><strong>hasWeather.png</strong> — favicon, in png flavor</li>
+  <li><strong>index.html</strong> — development HTML template (links <code>css/</code> and <code>js/</code> directly; no build step)</li>
+  <li><strong>package.json / package-lock.json</strong> — project metadata + build script stuff (single dependency: <code>html-minifier-terser</code>)</li>
+  <li><strong>project-tree.js</strong> — ... huh, I wonder what this was.... (a one-off directory-tree generator; ESM, not wired into the build)</li>
+  <li><strong>weather-local.js</strong> — local weather-station data override file (see <strong>Local Sensor Bar</strong> below); committed with personal values — edit or null out as needed</li>
+  <li><strong>weather-local.js.example</strong> — example configuration for local sensor data</li>
+  <li><strong>build/</strong> <em>(generated — auto-committed by build.js)</em> — <code>weather.html</code>, <code>weather-full.html</code>, <code>weather-prod.html</code>, <code>donkey-full.html</code>, <code>donkey-prod.html</code></li>
 </ul>
-<h4>js/api-openstreetmap.js - 184 lines - JavaScript (js) — Nominatim/OSM nearby city discovery with bearing-based diversity selection</h4>
-<h4>js/api-radar.js - 238 lines - JavaScript (js) — NOAA/NCEP GeoServer WMS radar API client</h4>
-<ul>
-  <li>multi-overlay fetch with per-layer localStorage caching, GetCapabilities layer discovery, white-to-transparent processing</li>
-</ul>
-<h4>js/cache.js - 280 lines - JavaScript (js) — DataCache (localStorage caching with configurable TTLs per type and LRU eviction, NWS toggle state persistence)</h4>
-<h4>js/charts.js - 494 lines — JavaScript (js)</h4>
-<ul>
-  <li>Canvas chart rendering (merged chart, combined chart, ghost NWS overlay charts — see <strong>Ghost Chart Overlay</strong> feature)</li>
-</ul>
-<h4>js/constants.js - 78 lines - JavaScript (js) — shared constants (WMO codes &amp; gradients)</h4>
-<h4>js/donkey-runner.js - 2754 lines — JavaScript (js)</h4>
-<ul>
-  <li>Donkey Runner minigame engine (see <strong>Donkey Runner Minigame</strong> feature for details)</li>
-</ul>
-<h4>js/icons.js - 289 lines - JavaScript (js) — animated SVG weather icons</h4>
-<h4>js/local-sensor.js - 753 lines — JavaScript (js)</h4>
-<ul>
-  <li>Local Sensor Bar data display and configuration (see <strong>Local Sensor Bar</strong> feature)</li>
-</ul>
-<h4>js/main.js - 764 lines — JavaScript (js)</h4>
-<ul>
-  <li>Entry point (app initialization, radar marker toggle, game toggle — see <strong>Radar Marker Toggle</strong> and <strong>Donkey Runner Minigame</strong> features)</li>
-</ul>
-<h4>js/network-monitor.js - 332 lines - JavaScript (js) — network outage detection, animated error panel, auto-retry</h4>
-<h4>js/render.js - 523 lines — JavaScript (js)</h4>
-<ul>
-  <li>DOM rendering (incremental OM/NWS updates, ghost NWS overlay — see <strong>Ghost Chart Overlay</strong> feature)</li>
-</ul>
-<h4>js/utils.js - JavaScript (js) — utility functions (unit conversion, haversine, bearing, wind compass, AQI labeling, day/night check, IP-based location, background refresh, unit toggle, location validation with TTL-based expiry)</h4>
-<h3>rag-docs/ - 7 items - Directory</h3>
-<h4>rag-docs/MET_Norway-api.md - 253 lines - Markdown Document (md) — documentation for the MET Norway API</h4>
-<h4>rag-docs/WeatherGov-Radar-API.md - 356 lines - Markdown Document (md) — documentation for the Weather.gov radar endpoints (WMS, metadata)</h4>
-<h4>rag-docs/air-quality-api.md - 168 lines - Markdown Document (md) — documentation for the air-quality endpoint</h4>
-<h4>rag-docs/alternate-weather-apis.md - 510 lines - Markdown Document (md) — list of alternative weather APIs</h4>
-<h4>rag-docs/geocoding-api.md - 138 lines - Markdown Document (md) — documentation for the geocoding endpoint</h4>
-<h4>rag-docs/weather-forecast-api.md - 205 lines - Markdown Document (md) — documentation for the weather forecast endpoint</h4>
-<h4>rag-docs/weather.gov-api.md - 1201 lines - Markdown Document (md) — documentation for the NWS API endpoint</h4>
-<h3>.gitignore - 2 lines — ignored files (node_modules, .env, etc.)</h3>
-<h3>AGENTS.md - 1 line — I wouldn't let your agent read this. Very bad advice.</h3>
-<h3>README.md - 384 lines — you are here</h3>
-<h3>build.js - 414 lines — build script (inlines CSS/JS into weather.html, parses README.md via markdownToHtml() and injects rendered content into about panel markers, outputs weather.html/weather-full.html/weather-prod.html)</h3>
-<h3>favicon.ico - 130985 bytes - ICO Image (ico) — site favicon</h3>
-<h3>has.png - 61909 bytes (~60.5 KB) — PNG Image (png) — Half-Assed Solutions Official Unoffocial Mascott</h3>
-<h3>hasWeather-low.png - 11568 bytes - PNG Image (png) — Favicon, minimized, in png flavor</h3>
-<h3>hasWeather.png - 52189 bytes - PNG Image (png) — Favicon, in png flavor</h3>
-<h3>index.html - 84 lines — development HTML template (linked CSS/JS)</h3>
-<h3>package-lock.json - 250 lines — build script stuff</h3>
-<h3>package.json - 14 lines — project metadata + build script</h3>
-<h3>project-tree.js - 211 lines — ... huh, I wonder what this was....</h3>
-<h3>weather-full.html — (GENERATED) complete single-file build output with comments, including embedded favicon (~318kb+)</h3>
-<h3>weather-local.js - 3 lines — local weather station data override file (see below)</h3>
-<h3>weather-local.js.example - 107 lines — example configuration for local sensor data</h3>
-<h3>weather-prod.html — (GENERATED) minimized/optimized production-ready single-file build output, without embedded favicon (~179kb+)</h3>
-<h3>weather.html — (GENERATED) complete single-file build output with comments, without embedded favicon (~300kb+)</h3>
 <hr class="line-sep">
 <h2>Caching</h2>
 <p>All API responses are cached in <code>localStorage</code> with type-specific TTLs and LRU eviction:</p>
@@ -3122,7 +3119,7 @@ node build.js
 <ul>
   <li>Cache keys are generated by rounding coordinates to 2 decimal places (~1km accuracy), so nearby cities share cache entries</li>
   <li>Before API calls, duplicate cities (within 0.01° of each other) are deduplicated — only unique coordinate pairs are fetched</li>
-  <li><code>DataCache.MAX<em>ENTRIES</em>PER<em>TYPE</code> is configurable: set <code>DataCache.MAX</em>ENTRIES<em>PER</em>TYPE = 1000</code> before the cache initializes to change the limit</li>
+  <li><code>DataCache.MAX<em>ENTRIES</em>PER<em>TYPE</code> is read on every write, so the limit can be changed at runtime: <code>DataCache.MAX</em>ENTRIES<em>PER</em>TYPE = 1000</code></li>
 </ul>
 <h3>Radar Overlay Layers</h3>
 <p>The app supports multiple selectable radar overlays, displayed via a combo box in the header (positioned between the °F/°C toggle and the refresh button). The overlay selection is persisted in <code>localStorage</code> (<code>hasw<em>radar</em>overlay</code>) and restored on page load. Default: <strong>QCD Composite Reflectivity</strong>.</p>
@@ -3144,14 +3141,17 @@ node build.js
 <p>Additional <code>localStorage</code> keys used by the app:</p>
 <table>
   <tr> <th>Key</th> <th>Purpose</th></tr>
-  <tr> <td><code>hasW_maxCities</code></td> <td>User-configured max city count (default: 6)</td></tr>
+  <tr> <td><code>hasw<em>cache</em>*</code></td> <td>Cached API responses (see Caching above)</td></tr>
+  <tr> <td><code>hasw<em>lru</em>*</code></td> <td>Per-type LRU key lists (eviction bookkeeping)</td></tr>
+  <tr> <td><code>hasW_nwsActive</code></td> <td>Per-city NWS toggle state (intentionally never cleaned up)</td></tr>
   <tr> <td><code>hasW_donkeyHighScore</code></td> <td>Donkey Runner minigame high score</td></tr>
-  <tr> <td><code>hasW_nwsActive</code></td> <td>Per-city NWS toggle state persistence</td></tr>
-  <tr> <td><code>hasw<em>radar</em>overlay_*</code></td> <td>Cached radar overlay images (5min TTL, max 8)</td></tr>
-  <tr> <td><code>hasw<em>radar</em>capabilities</code></td> <td>WMS GetCapabilities layer metadata (50min)</td></tr>
-  <tr> <td><code>hasw<em>radar</em>overlay</code></td> <td>Currently selected overlay key (e.g., "qcd-composite")</td></tr>
+  <tr> <td><code>donkey_cheats</code></td> <td>Donkey Runner cheat toggles</td></tr>
+  <tr> <td><code>donkeySoundEnabled</code></td> <td>Donkey Runner sound preference</td></tr>
+  <tr> <td><code>hasw<em>radar</em>overlay</code></td> <td>Currently selected overlay key (e.g. <code>"qcd-composite"</code>)</td></tr>
+  <tr> <td><code>hasw<em>radar</em>overlay_*</code></td> <td>Cached radar overlay images (5-min TTL, max 8)</td></tr>
+  <tr> <td><code>hasw<em>radar</em>capabilities</code></td> <td>WMS GetCapabilities layer metadata (50-min TTL)</td></tr>
 </table>
-<p>Clear all cached data via browser dev tools → Application → Local Storage → remove keys starting with <code>hasw<em>cache</em></code>, <code>hasw<em>lru</em></code>, or <code>hasW_</code>.</p>
+<p>To clear all cached API data: browser dev tools → Application → Local Storage → remove keys starting with <code>hasw<em>cache</em></code> or <code>hasw<em>lru</em></code>. User-preference keys (<code>hasw<em>radar</em>overlay</code>, <code>hasW<em>nwsActive</code>, <code>hasW</em>donkeyHighScore</code>, <code>donkey_cheats</code>, <code>donkeySoundEnabled</code>) survive and are restored on the next load.</p>
 <h2>Local Sensor Bar</h2>
 <p>The Local Sensor Bar displays real-time data from a local weather station. To configure it:</p>
 <ol>
@@ -3159,7 +3159,9 @@ node build.js
   <li>Edit the values in <code>weather-local.js</code> to match your station's readings</li>
   <li>Set <code>LOCAL<em>CONFIG</em>REFRESH<em>INTERVAL</em>SECONDS</code> to your desired auto-refresh interval (0 = disabled)</li>
   <li>Optionally set <code>LOCAL<em>SENSOR</em>TTL</code> to an ISO 8601 timestamp — the bar hides when data expires</li>
+  <li>Optionally set <code>LOCAL<em>SENSOR</em>NOTE</code>, <code>LOCAL<em>SENSOR</em>DATA<em>SOURCE</code>, and <code>LOCAL</em>SENSOR_TIMESTAMP</code> — displayed across the top of the bar (note, source label, reading time)</li>
 </ol>
+<p>Set any sensor value to <code>null</code> to hide that sensor from the bar.</p>
 <h3>Supported Sensors</h3>
 <table>
   <tr> <th>Variable</th> <th>Description</th> <th>Default Unit</th></tr>
@@ -3204,11 +3206,13 @@ node build.js
 <p>MIT. (google it yourself &lt;3)</p>
 <h2>Docs</h2>
 <ul>
+  <li><code>rag-docs/MET_Norway-api.md</code> — current information about the MET Norway API</li>
+  <li><code>rag-docs/WeatherGov-Radar-API.md</code> — current information about the Weather.gov radar endpoints (WMS, metadata)</li>
   <li><code>rag-docs/air-quality-api.md</code> — current information about the air-quality-api</li>
-  <li><code>rag-docs/geocoding-api.md</code> — current information about the geocoding-api</li>
+  <li><code>rag-docs/alternate-weather-apis.md</code> — current information about alternative weather APIs</li>
+  <li><code>rag-docs/geocoding-api.md</code> — current information about the geocoding-api (reference only — not used by this app)</li>
   <li><code>rag-docs/weather-forecast-api.md</code> — current information about the weather forecast endpoint</li>
   <li><code>rag-docs/weather.gov-api.md</code> — current information about the NWS API endpoint</li>
-  <li><code>rag-docs/WeatherGov-Radar-API.md</code> — current information about the Weather.gov radar endpoints (WMS, metadata)</li>
 </ul>
 <h2>Aboot</h2>
 <p><code>Half-Assed Solutions</code>™ is a project, ran by Yonneh, to release some "actually kinda useful" things that are developed during random hobby development. Yonneh wears most of the hats in this organization- in fact, he wears all of them; but that's only because he is the sole member. If literally ANYONE more competent was around- he'd be fired.</p>
