@@ -237,21 +237,12 @@ function startRetryCycle() {
 
   function attempt() {
     updateRetryStatus(retryCount);
-    const timeout = RETRY_DELAYS[Math.min(retryCount, RETRY_DELAYS.length - 1)];
 
-    // Use a fast fetch with abort timeout
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), Math.min(timeout, 8000));
-
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m&timezone=auto', {
-      method: 'GET',
-      mode: 'cors',
-      cache: 'no-store',
-      signal: controller.signal
-    })
-      .then(res => {
-        clearTimeout(timeoutId);
-        if (res.ok || res.status === 0) {
+    // Probe reachability with non-metered endpoints only (never hit a data
+    // API just to test connectivity — that burns rate-limit quota).
+    probeReachability()
+      .then((reachable) => {
+        if (reachable) {
           // Network is back!
           stopRetryCycle();
           removeOutagePanel();
@@ -261,11 +252,10 @@ function startRetryCycle() {
             fn();
           }
         } else {
-          throw new Error('Not OK');
+          throw new Error('Not reachable');
         }
       })
       .catch(() => {
-        clearTimeout(timeoutId);
         retryCount++;
         const nextDelay = retryCount < RETRY_DELAYS.length
           ? RETRY_DELAYS[Math.min(retryCount, RETRY_DELAYS.length - 1)]
@@ -277,17 +267,17 @@ function startRetryCycle() {
   _retryInterval = setTimeout(attempt, 800);
 }
 
-// ===== NETWORK CHECK =====
-async function checkNetwork() {
-  // Quick check 1: navigator.onLine (browser's offline flag)
-  if (!navigator.onLine) return false;
-
-  // Quick check 2: Use a simple HEAD request with AbortController timeout
-  // Use google.com as it's extremely reliable
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 3000);
-
+// ===== CONNECTIVITY PROBE =====
+// Lightweight reachability probes against non-metered endpoints. Deliberately
+// avoids data APIs (never probe api.open-meteo.com or api.weather.gov here —
+// both consume quota). With mode:'no-cors' the response is opaque, so these
+// only tell us "the network stack can reach the internet", which is exactly
+// what an outage/recovery check needs.
+async function probeReachability() {
+  // Probe 1: google.com favicon — extremely reliable, tiny
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3000);
     await fetch('https://www.google.com/favicon.ico', {
       method: 'HEAD',
       mode: 'no-cors',
@@ -295,31 +285,82 @@ async function checkNetwork() {
       signal: controller.signal
     });
     clearTimeout(timeoutId);
-    return navigator.onLine;
+    return true;
   } catch (e) {
     clearTimeout(timeoutId);
-    // Fallback: try a second endpoint
-    const controller2 = new AbortController();
-    const timeoutId2 = setTimeout(() => controller2.abort(), 2500);
-    try {
-      await fetch('https://captive.apple.com/hotspot-detect.html', {
-        method: 'GET',
-        mode: 'no-cors',
-        cache: 'no-store',
-        signal: controller2.signal
-      });
-      clearTimeout(timeoutId2);
-      return true;
-    } catch (e2) {
-      clearTimeout(timeoutId2);
-      return false;
+  }
+
+  // Probe 2 fallback: Apple captive-portal detector
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 2500);
+    await fetch('https://captive.apple.com/hotspot-detect.html', {
+      method: 'GET',
+      mode: 'no-cors',
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+    return true;
+  } catch (e) {
+    clearTimeout(timeoutId);
+    return false;
+  }
+}
+
+// ===== NETWORK CHECK =====
+async function checkNetwork() {
+  // Quick check 1: navigator.onLine (browser's offline flag)
+  if (!navigator.onLine) return false;
+
+  // Quick check 2: live reachability probe (google favicon, apple fallback)
+  return await probeReachability();
+}
+
+// ===== FRESH-SNAPSHOT FAST PATH =====
+// True when localStorage holds a complete, unexpired render set:
+// a user location (geolocation or IP) + the nearby-cities list for it +
+// at least one fresh weather entry. In that case a page refresh can be
+// served entirely from cache — no connectivity probe, no API calls.
+// run() remains cache-first per source, so anything that HAS expired is
+// still refreshed on demand.
+function hasFreshCachedSnapshot() {
+  try {
+    if (typeof DataCache === 'undefined') return false;
+
+    // 1. Resolvable user location from cache
+    let loc = DataCache.get('geolocation', 'geolocation');
+    if (!loc || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lon)) {
+      loc = DataCache.get('ip_location', 'ipLocation');
     }
+    if (!loc || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lon)) return false;
+
+    // 2. Fresh nearby-cities list for that location
+    const nearbyKey = `nearby_${DataCache._roundCoord(loc.lat)}_${DataCache._roundCoord(loc.lon)}`;
+    const nearby = DataCache.get(nearbyKey, 'nearby');
+    if (!Array.isArray(nearby) || nearby.length === 0) return false;
+
+    // 3. At least one fresh weather/AQI entry
+    if (!DataCache.anyValid('weatherAqi')) return false;
+
+    return true;
+  } catch {
+    return false;
   }
 }
 
 // ===== PUBLIC API =====
 function checkNetworkAndRun(runFn) {
   _pendingRunFn = runFn;
+
+  // Page-refresh no-op: when a fresh, complete cache snapshot exists, render
+  // straight from localStorage — skip the connectivity probe and every data
+  // request stays cache-gated inside run().
+  if (hasFreshCachedSnapshot()) {
+    console.log('[Network] Fresh cache snapshot present — serving from localStorage, no probe');
+    runFn();
+    return;
+  }
 
   checkNetwork().then((online) => {
     if (online) {
