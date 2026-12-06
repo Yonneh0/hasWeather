@@ -7739,6 +7739,7 @@ function removeOutagePanel() {
 }
 
 function showOutagePanel() {
+  if (_outageVisible) return; // idempotent: never stack panels on repeat calls
   const panel = createOutagePanel();
   _outageVisible = true;
 
@@ -7877,6 +7878,11 @@ function stopRetryCycle() {
 }
 
 function startRetryCycle() {
+  // Re-entrancy guard: if a cycle is already running, a second call would
+  // orphan the existing chain (its timeout id gets overwritten in _retryInterval
+  // and stopRetryCycle could never clear it). Keep the first cycle only.
+  if (_retryInterval) return;
+
   let retryCount = 0;
 
   function attempt() {
