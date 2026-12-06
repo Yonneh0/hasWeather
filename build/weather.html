@@ -8061,32 +8061,37 @@ async function probeReachability() {
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3000);
-    await fetch('https://www.google.com/favicon.ico', {
-      method: 'HEAD',
-      mode: 'no-cors',
-      cache: 'no-store',
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
+    try {
+      await fetch('https://www.google.com/favicon.ico', {
+        method: 'HEAD',
+        mode: 'no-cors',
+        cache: 'no-store',
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
     return true;
   } catch (e) {
-    clearTimeout(timeoutId);
+    // fall through to fallback probe
   }
 
   // Probe 2 fallback: Apple captive-portal detector
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2500);
-    await fetch('https://captive.apple.com/hotspot-detect.html', {
-      method: 'GET',
-      mode: 'no-cors',
-      cache: 'no-store',
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
+    try {
+      await fetch('https://captive.apple.com/hotspot-detect.html', {
+        method: 'GET',
+        mode: 'no-cors',
+        cache: 'no-store',
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
     return true;
   } catch (e) {
-    clearTimeout(timeoutId);
     return false;
   }
 }
