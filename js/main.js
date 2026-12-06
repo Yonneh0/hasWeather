@@ -198,13 +198,11 @@ async function run(isBackground = false) {
     DataCacheLogSummary('location update');
     renderAll();
 
-    // Setup radar overlay select and start background radar updates (only if not "None")
+    // Setup radar overlay select and start the animated radar background
+    // (the player no-ops itself when the selection is "None")
     if (userLocation) {
       loadRadarOverlaySelect(userLocation.lat, userLocation.lon);
-      if (_selectedRadarOverlay !== 'none') {
-        loadRadarBackground(userLocation.lat, userLocation.lon);
-        startRadarUpdates(userLocation.lat, userLocation.lon);
-      }
+      startRadarBackground(userLocation.lat, userLocation.lon);
     }
 
     // Start periodic background refresh of weather data AND location
@@ -216,134 +214,32 @@ async function run(isBackground = false) {
   }
 }
 
-// ===== RADAR BACKGROUND STATE =====
-let _currentRadarLayer = null; // WMS layer name for current display (e.g., 'conus_cref_qcd')
-let _radarUpdateTimer = null;
-const RADAR_UPDATE_INTERVAL_MS = 4 * 60 * 1000; // 4 min — update before cache expires
-
 // ===== RADAR BACKGROUND =====
-async function loadRadarBackground(lat, lon) {
-  const bg = document.getElementById('radar-background');
-  if (!bg) return;
+// js/radar-player.js owns the canvas, the frame ring buffer, motion estimation
+// and the animation loop. Everything here is glue between app state and that
+// player: which layer is selected, and where the radar should be centred.
 
-  // Get the WMS layer name for current overlay selection
-  let selectedLayerName = _selectedRadarOverlay === 'none' ? null : RADAR_LAYERS[_selectedRadarOverlay]?.wmsLayer;
+function radarLayerName() {
+  if (_selectedRadarOverlay === 'none') return null;
+  return RADAR_LAYERS[_selectedRadarOverlay]?.wmsLayer || null;
+}
 
-  if (_selectedRadarOverlay === 'none') {
-    // Hide radar image, show animated canvas background
-    bg.style.backgroundImage = 'none';
+/**
+ * Start (or retarget) the radar background. Calling this again with the same
+ * layer and location is a no-op, so it is safe to call from every place that
+ * cares about "the radar should be showing X".
+ */
+function startRadarBackground(lat, lon) {
+  const layerName = radarLayerName();
+  if (!layerName || lat == null || lon == null) {
+    stopRadarBackground();
     return;
   }
-
-  if (!selectedLayerName) return;
-
-  _currentRadarLayer = selectedLayerName;
-
-  // Check overlay-specific cache first
-  const cached = getCachedRadarOverlay(lat, lon, selectedLayerName);
-  if (cached) {
-    console.log('[Radar] Loading cached overlay');
-    makeWhiteTransparent(cached, (transparentUrl) => {
-      bg.style.backgroundImage = `url(${transparentUrl})`;
-      bg.style.backgroundSize = 'cover';
-      bg.style.backgroundPosition = 'center';
-      bg.style.backgroundRepeat = 'no-repeat';
-    });
-    return;
-  }
-
-  // Not cached — show animated canvas first (no stale data)
-  bg.style.backgroundImage = 'none';
-  console.log('[Radar] Overlay not cached, showing animated background while loading');
-
-  const dataUrl = await window.fetchRadarImageForOverlay(lat, lon, selectedLayerName);
-  if (dataUrl) {
-    makeWhiteTransparent(dataUrl, (transparentUrl) => {
-      bg.style.backgroundImage = `url(${transparentUrl})`;
-      bg.style.backgroundSize = 'cover';
-      bg.style.backgroundPosition = 'center';
-      bg.style.backgroundRepeat = 'no-repeat';
-    });
-  }
+  window.RadarPlayer.start({ lat, lon, layer: layerName });
 }
 
-// Refresh the currently-displayed radar overlay
-async function refreshRadarBackground(lat, lon) {
-  // Only refresh if we have an active overlay and valid coordinates
-  if (!_currentRadarLayer || !lat || !lon) return;
-  // Also skip if the overlay is "none" (shouldn't happen but be safe)
-  if (_selectedRadarOverlay === 'none') return;
-
-  const dataUrl = await window.fetchRadarImageForOverlay(lat, lon, _currentRadarLayer);
-  if (!dataUrl) return;
-
-  const bg = document.getElementById('radar-background');
-  if (!bg) return;
-
-  makeWhiteTransparent(dataUrl, (transparentUrl) => {
-    bg.style.backgroundImage = `url(${transparentUrl})`;
-    bg.style.backgroundSize = 'cover';
-    bg.style.backgroundPosition = 'center';
-    bg.style.backgroundRepeat = 'no-repeat';
-  });
-}
-
-// Process image to replace white pixels with transparency
-function makeWhiteTransparent(dataUrl, callback) {
-  const img = new Image();
-  img.onload = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-
-    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const data = imageData.data;
-
-    // Replace white pixels (R,G,B > 240) with full transparency
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i] > 240 && data[i + 1] > 240 && data[i + 2] > 240) {
-        data[i + 3] = 0; // alpha = 0
-      }
-    }
-
-    ctx.putImageData(imageData, 0, 0);
-    callback(canvas.toDataURL('image/png'));
-  };
-  img.src = dataUrl;
-}
-
-// Start radar background updates (only if overlay is displayed)
-function startRadarUpdates(lat, lon) {
-  if (_radarUpdateTimer) clearInterval(_radarUpdateTimer);
-
-  // Use the shortest TTL from all city data to determine refresh interval
-  let shortestTTL = Infinity;
-  if (weatherData.length > 0) {
-    for (const city of weatherData) {
-      const ttl = getCityShortestTTL(city);
-      if (ttl < shortestTTL) shortestTTL = ttl;
-    }
-  }
-
-  // Radar refresh interval: 80% of the radar TTL, minimum 2 minutes
-  if (shortestTTL === Infinity) {
-    console.log('[Radar] No TTL data available, skipping background updates');
-    return;
-  }
-  const interval = Math.max(2 * 60 * 1000, shortestTTL * BACKGROUND_REFRESH_FRACTION);
-  _radarUpdateTimer = setInterval(() => refreshRadarBackground(lat, lon), interval);
-
-  console.log(`[Radar] Background updates every ${Math.round(interval / 1000)}s (shortest TTL: ${Math.round(shortestTTL / 1000)}s)`);
-}
-
-// Stop radar background updates
-function stopRadarUpdates() {
-  if (_radarUpdateTimer) {
-    clearInterval(_radarUpdateTimer);
-    _radarUpdateTimer = null;
-  }
+function stopRadarBackground() {
+  window.RadarPlayer.stop();
 }
 
 // ===== RADAR COMBO BOX =====
@@ -400,36 +296,20 @@ function loadRadarOverlaySelect(lat, lon) {
 function applyRadarOverlaySelection(lat, lon) {
   const sel = document.getElementById('radar-overlay-select');
   if (!sel) return;
-  const wasNone = _selectedRadarOverlay === 'none';
-  const isNowNone = sel.value === 'none';
+
   _selectedRadarOverlay = sel.value;
   localStorage.setItem('hasw_radar_overlay', _selectedRadarOverlay);
 
-  // Set the current layer before any conditional branches so it's correct for both cache lookup and display
-  _currentRadarLayer = RADAR_LAYERS[_selectedRadarOverlay]?.wmsLayer || null;
-
-  // If switching TO "None", stop background updates and clear radar image
-  if (isNowNone && !wasNone) {
-    stopRadarUpdates();
-    const bg = document.getElementById('radar-background');
-    if (bg) bg.style.backgroundImage = 'none';
-    _currentRadarLayer = null;
-    return;
+  // First time the user touches the combo box: pull the server's layer list
+  // (cached 50 min) so non-built-in layers become selectable.
+  if (!_radarOptionsLoaded && lat && lon) {
+    _loadDiscoveredRadarLayers(sel, lat, lon);
   }
 
-  // If switching FROM "None", start background updates and load image
-  if (!isNowNone && wasNone) {
-    // Load discovered layers on first interaction with the combo box
-    if (!_radarOptionsLoaded && lat && lon) {
-      _loadDiscoveredRadarLayers(sel, lat, lon);
-    }
-    loadRadarBackground(lat, lon);
-    startRadarUpdates(lat, lon);
-    return;
-  }
-
-  // Same overlay type, just reload the image (don't restart timer)
-  loadRadarBackground(lat, lon);
+  // One entry point for every transition: "None" stops the player, switching
+  // layers restarts it with a fresh ring buffer, and re-picking the same layer
+  // is a no-op.
+  startRadarBackground(lat, lon);
 }
 
 // Load discovered radar layers from GetCapabilities (deferred until user first interacts with combo box)

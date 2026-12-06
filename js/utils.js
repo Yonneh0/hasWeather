@@ -637,25 +637,9 @@ function getCityShortestTTL(city) {
     } catch {}
   }
 
-  // Radar cache — only relevant when overlay is displayed (not "none")
-  if (typeof RADAR_LAYERS !== 'undefined' && typeof _selectedRadarOverlay !== 'undefined') {
-    const activeOverlay = _selectedRadarOverlay || 'qcd-composite';
-    // Skip radar TTL if overlay is "none"
-    if (activeOverlay !== 'none') {
-      const layerName = RADAR_LAYERS[activeOverlay]
-        ? RADAR_LAYERS[activeOverlay].wmsLayer
-        : activeOverlay;
-      const radarKey = `hasw_radar_overlay_${layerName}_${lat.toFixed(4)}_${lon.toFixed(4)}`;
-      const radarEntry = localStorage.getItem(radarKey);
-      if (radarEntry) {
-        try {
-          const entry = JSON.parse(radarEntry);
-          const remaining = RADAR_CACHE_TTL - (Date.now() - entry.timestamp);
-          if (remaining < shortest) shortest = remaining;
-        } catch {}
-      }
-    }
-  }
+  // Radar is deliberately absent here: js/radar-player.js polls the WMS time
+  // dimension on the source's own ~2-minute cadence, so no part of this TTL
+  // calculation can make the radar fresher — only wasteful.
 
   return shortest === Infinity ? MIN_BACKGROUND_REFRESH_MS : shortest;
 }
@@ -760,6 +744,11 @@ async function refresh() {
   // went offline), restore the previous cache instead of an empty grid.
   const cacheBackup = DataCache.snapshotAll();
   const radarBackup = (typeof clearRadarCaches === 'function') ? clearRadarCaches() : new Map();
+  // The radar ring buffer holds decoded frames, not cache entries, so dropping
+  // localStorage does not drop those — tell the player to start over.
+  if (window.RadarPlayer && typeof window.RadarPlayer.reset === 'function') {
+    window.RadarPlayer.reset();
+  }
   DataCache.invalidateAll();
   _nearbyCache = null;
   _nearbyCacheTime = 0;

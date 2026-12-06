@@ -1,38 +1,64 @@
-// ===== WEATHER.GOV RADAR API CLIENT (SIMPLIFIED) =====
-// Fetches the current radar image from NOAA/NCEP GeoServer WMS service.
-// Caches multiple overlays in localStorage by location + layer.
+// ===== RADAR DATA SOURCE — NOAA/NCEP MRMS WMS =====
+// Server: https://opengeo.ncep.noaa.gov/geoserver/conus/
+//
+// This is an OGC WMS 1.1.1 service over the MRMS (Multi-Radar Multi-Sensor)
+// quality-controlled CONUS mosaic. Two properties of the service drive the
+// design below (both verified against the live GetCapabilities document):
+//
+//   1. Every layer publishes a `time` dimension holding ~40 frames, one every
+//      ~2 minutes. That is the honest upper bound on refresh rate — asking
+//      more often just re-downloads the same frame.
+//   2. Frames are addressable by timestamp (`TIME=`), and `nearestValue="1"`
+//      snaps any timestamp to the closest retained frame. So we can name the
+//      exact frame we want, dedupe it in cache, and backfill history.
+//
+// Storage: radar frames are the only large payloads in localStorage, so they
+// get an explicit byte budget (RADAR_CACHE_BUDGET_BYTES) on top of the entry
+// count cap, and are requested as 8-bit PNG — ~2.3x smaller than RGBA PNG at
+// no visible cost, because the reflectivity colormaps use far fewer than 256
+// distinct colours (measured: 97-513 colours per tile).
 
 const RADAR_WMS_BASE = 'https://opengeo.ncep.noaa.gov/geoserver/conus/';
-const RADAR_IMAGE_SIZE = 512;
-const RADAR_BBOX_RADIUS_KM = 200;
+const RADAR_IMAGE_SIZE = 512;      // WMS render size, pixels per edge
+const RADAR_BBOX_RADIUS_KM = 200; // square area centred on the user
 
-// EPSG:3857 / Web Mercator constants
-const WEB_MERCATOR_SEMI_MAJOR_AXIS = 20037508.34;
-const EARTH_RADIUS_KM = 6371;
+// ===== CADENCE =====
+// How often new data actually appears at the source.
+const RADAR_SOURCE_INTERVAL_MS = 2 * 60 * 1000;
+// Spread concurrent clients away from the top of the minute.
+const RADAR_POLL_JITTER_MS = 20 * 1000;
+// A cached frame stays "fresh enough to display" for three source cycles.
+const RADAR_CACHE_TTL = RADAR_SOURCE_INTERVAL_MS * 3;
+// Keep stale frames around longer than TTL so a returning visitor still gets
+// an instant paint; they are simply marked old and immediately refreshed.
+const RADAR_CACHE_STORAGE_TTL = 30 * 60 * 1000;
+// The time extent is re-read at most once per source cycle.
+const RADAR_TIMELINE_TTL = RADAR_SOURCE_INTERVAL_MS;
 
-// WMS fetch settings
+// ===== CACHE BUDGET =====
+const RADAR_OVERLAY_CACHE_MAX = 8;
+const RADAR_CACHE_BUDGET_BYTES = 2.25 * 1024 * 1024;
+
+// 8-bit PNG keeps the WMS alpha channel and is ~2.3x smaller than image/png
+// (155 KB vs 362 KB for a busy 512x512 CONUS tile).
+const RADAR_WMS_FORMAT = 'image/png8';
+
 const RADAR_WMS_TIMEOUT_MS = 15000;
 
-// Cache TTL — radar updates every ~2 minutes, so 5 min is safe
-const RADAR_CACHE_TTL = 5 * 60 * 1000;
-
-// Available radar overlays
+// ===== LAYERS =====
 const RADAR_LAYERS = {
-  'base':         { wmsLayer: 'conus_bref_qcd',  label: 'Base Reflectivity' },
-  'qcd-composite':    { wmsLayer: 'conus_cref_qcd',   label: 'Composite Reflectivity (QCD)' },
-  'echo_tops':    { wmsLayer: 'conus_neet_v18',   label: 'Echo Tops' },
-  'precip_type':  { wmsLayer: 'conus_pcpn_typ',   label: 'Precipitation Type' },
+  'base':           { wmsLayer: 'conus_bref_qcd', label: 'Base Reflectivity' },
+  'qcd-composite':  { wmsLayer: 'conus_cref_qcd', label: 'Composite Reflectivity (QCD)' },
+  'echo_tops':      { wmsLayer: 'conus_neet_v18', label: 'Echo Tops' },
+  'precip_type':    { wmsLayer: 'conus_pcpn_typ', label: 'Precipitation Type' },
 };
 
 const RADAR_DEFAULT_OVERLAY = 'qcd-composite'; // Default: QCD Composite Reflectivity
 
-// ===== GetCapabilities cache key =====
-// GetCapabilities describes the WMS SERVER's layers — it is location-independent.
-// Key it globally (legacy keys embedded lat/lon and caused a re-fetch on every
-// coordinate change); old per-location entries are cleaned up in pruneRadarCache().
-function getCapabilitiesCacheKey(lat, lon) {
-  return 'hasw_radar_capabilities';
-}
+// ===== GEOMETRY =====
+// EPSG:3857 / Web Mercator constants
+const WEB_MERCATOR_SEMI_MAJOR_AXIS = 20037508.34;
+const EARTH_RADIUS_KM = 6371;
 
 function lonToX(lon) {
   return lon * WEB_MERCATOR_SEMI_MAJOR_AXIS / 180;
@@ -55,38 +81,58 @@ function latLonToBboxEPSG3857(lat, lon, radiusKm) {
   ];
 }
 
-function buildRadarImageUrl(lat, lon, layer) {
+/**
+ * Build a GetMap URL for one exact frame of a layer.
+ * `timeIso` makes the URL deterministic — the same frame always maps to the
+ * same URL, which is what lets the cache key off the frame instead of the
+ * wall clock.
+ */
+function buildRadarImageUrl(lat, lon, layer, timeIso) {
   const bbox = latLonToBboxEPSG3857(lat, lon, RADAR_BBOX_RADIUS_KM);
 
-  return `${RADAR_WMS_BASE}${layer}/wms?` +
-    'SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&FORMAT=image/png' +
+  let url = `${RADAR_WMS_BASE}${layer}/wms?` +
+    'SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1' +
+    `&FORMAT=${encodeURIComponent(RADAR_WMS_FORMAT)}` +
     `&LAYERS=${encodeURIComponent(layer)}` +
     `&WIDTH=${RADAR_IMAGE_SIZE}&HEIGHT=${RADAR_IMAGE_SIZE}` +
     '&SRS=EPSG:3857&BBOX=' + bbox.join(',');
+
+  // TRANSPARENT=TRUE gives real alpha instead of an opaque white backdrop —
+  // the previous code had to re-derive transparency by keying out white,
+  // which also punched holes in pale echos.
+  if (timeIso) url += `&TIME=${encodeURIComponent(timeIso)}`;
+  return url + '&TRANSPARENT=TRUE';
+}
+
+// ===== CAPABILITIES / TIMELINE =====
+// GetCapabilities describes the WMS server, so it is location-independent.
+const RADAR_CAPS_CACHE_KEY = 'hasw_radar_capabilities';
+const RADAR_CAPS_CACHE_TTL = 50 * 60 * 1000;
+
+function radarTimelineCacheKey(layer) {
+  return `hasw_radar_timeline_${layer}`;
 }
 
 /**
- * Fetch available radar layers using WMS GetCapabilities.
- * Returns an array of layer objects: { name, label }
+ * Available radar layers (from GetCapabilities), cached for 50 minutes.
+ * Returns [{ name, label }]. Falls back to the built-in RADAR_LAYERS.
  */
-async function fetchAvailableRadarLayers(lat, lon) {
-  const cacheKey = getCapabilitiesCacheKey(lat, lon);
+async function fetchAvailableRadarLayers() {
   try {
-    const raw = localStorage.getItem(cacheKey);
+    const raw = localStorage.getItem(RADAR_CAPS_CACHE_KEY);
     if (raw) {
       const entry = JSON.parse(raw);
-      if (Date.now() - entry.timestamp < RADAR_CACHE_TTL * 10) { // cache GetCaps for 50 min
-        return entry.data;
+      if (Date.now() - entry.timestamp < RADAR_CAPS_CACHE_TTL && Array.isArray(entry.layers)) {
+        return entry.layers;
       }
     }
-  } catch {}
+  } catch { /* fall through to network */ }
 
   const capsUrl = `${RADAR_WMS_BASE}conus_bref_qcd/wms?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.1.1`;
   try {
     const resp = await fetch(capsUrl);
     const text = await resp.text();
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(text, 'text/xml');
+    const doc = new DOMParser().parseFromString(text, 'text/xml');
     const layers = [];
 
     for (const layerEl of doc.querySelectorAll('Layer')) {
@@ -95,143 +141,234 @@ async function fetchAvailableRadarLayers(lat, lon) {
       if (nameEl) {
         const name = nameEl.textContent.trim();
         if (name.startsWith('conus_') && !name.includes('_anl')) {
-          layers.push({
-            name: name,
-            label: titleEl ? titleEl.textContent.trim() : name,
-          });
+          layers.push({ name, label: titleEl ? titleEl.textContent.trim() : name });
         }
       }
     }
 
-    // Save to cache
-    localStorage.setItem(cacheKey, JSON.stringify({
-      data: layers,
-      timestamp: Date.now(),
-    }));
+    try {
+      localStorage.setItem(RADAR_CAPS_CACHE_KEY, JSON.stringify({ layers, timestamp: Date.now() }));
+    } catch { /* quota — cache is best effort */ }
 
-    return layers;
+    return layers.length ? layers : fallbackRadarLayers();
   } catch (e) {
     console.warn('[Radar] GetCapabilities failed:', e);
-    return Object.entries(RADAR_LAYERS).map(([key, val]) => ({ name: val.wmsLayer, label: val.label }));
+    return fallbackRadarLayers();
   }
 }
 
-// ===== FETCH =====
-async function fetchRadarImageFromWMS(url) {
+function fallbackRadarLayers() {
+  return Object.entries(RADAR_LAYERS).map(([key, val]) => ({ name: val.wmsLayer, label: val.label }));
+}
+
+/**
+ * The frame timeline for a layer: { latest, times: [...ascending ISO8601] }.
+ * `latest` comes from the Extent's default attribute (the newest retained
+ * frame); `times` is the retained window, ~40 entries spanning ~80 minutes.
+ * Cached for one source cycle so a poll cycle costs a single small request.
+ */
+async function fetchRadarTimeline(layer) {
+  const key = radarTimelineCacheKey(layer);
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const entry = JSON.parse(raw);
+      if (Date.now() - entry.timestamp < RADAR_TIMELINE_TTL && entry.data && entry.data.times) {
+        return entry.data;
+      }
+    }
+  } catch { /* fall through */ }
+
+  const capsUrl = `${RADAR_WMS_BASE}${layer}/wms?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.1.1`;
+  const resp = await fetch(capsUrl);
+  const text = await resp.text();
+
+  const extentMatch = text.match(/<Extent\b[^>]*\bname="time"[^>]*>([\s\S]*?)<\/Extent>/i);
+  if (!extentMatch) throw new Error('No time dimension in capabilities');
+
+  const attrs = extentMatch[0];
+  const defaultMatch = attrs.match(/\bdefault="([^"]+)"/i);
+  const times = extentMatch[1]
+    .split(',')
+    .map(s => s.trim())
+    .filter(s => /^\d{4}-\d{2}-\d{2}T/.test(s));
+
+  times.sort();
+  const latest = defaultMatch ? defaultMatch[1] : (times.length ? times[times.length - 1] : null);
+  if (!latest) throw new Error('Empty time extent');
+
+  const data = { latest, times, timestamp: Date.now() };
+  try {
+    localStorage.setItem(key, JSON.stringify({ data, timestamp: Date.now() }));
+  } catch { /* quota */ }
+  return data;
+}
+
+// ===== NETWORK =====
+async function fetchRadarImageBytes(url) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), RADAR_WMS_TIMEOUT_MS);
 
   try {
     const response = await fetch(url, { signal: controller.signal });
-    clearTimeout(timeout);
-
-    if (!response.ok) {
-      throw new Error(`WMS GetMap failed: ${response.status}`);
-    }
+    if (!response.ok) throw new Error(`WMS GetMap failed: ${response.status}`);
 
     const contentType = response.headers.get('content-type') || '';
     if (!contentType.includes('image/')) {
       throw new Error(`Unexpected content type: ${contentType}`);
     }
-
     return await response.blob();
-  } catch (e) {
+  } finally {
     clearTimeout(timeout);
-    throw e;
   }
 }
 
-/**
- * Fetch radar image for a specific overlay layer.
- * @param {string} lat
- * @param {string} lon
- * @param {string} layer - WMS layer name (e.g., 'conus_bref_qcd')
- * @returns {Promise<string|null>} data URL string
- */
-async function fetchRadarImageForOverlay(lat, lon, layer) {
-  const cached = getCachedRadarOverlay(lat, lon, layer);
-  if (cached) return cached;
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('FileReader failed'));
+    reader.readAsDataURL(blob);
+  });
+}
 
-  const imageUrl = buildRadarImageUrl(lat, lon, layer);
+/**
+ * Fetch one frame (not cached). Returns { t, dataUrl, bytes }.
+ * `t` is null when the server's "latest" frame was requested implicitly.
+ */
+async function fetchRadarFrameFromWms(lat, lon, layer, timeIso) {
+  const blob = await fetchRadarImageBytes(buildRadarImageUrl(lat, lon, layer, timeIso));
+  const dataUrl = await blobToDataUrl(blob);
+  return { t: timeIso || null, dataUrl, bytes: blob.size };
+}
+
+// ===== PERSISTENT CACHE =====
+// Key granularity is ~1.1 km (COORD_ROUND_PRECISION), matching cache.js. The
+// old 4-decimal keys minted a brand new entry every time the GPS jittered a
+// few metres, which is what drove the storage blowouts this budget now caps.
+function getRadarOverlayCacheKey(lat, lon, layer) {
+  const la = (Math.round(lat * COORD_ROUND_PRECISION) / COORD_ROUND_PRECISION).toFixed(2);
+  const lo = (Math.round(lon * COORD_ROUND_PRECISION) / COORD_ROUND_PRECISION).toFixed(2);
+  return `hasw_radar2_${layer}_${la}_${lo}`;
+}
+
+/**
+ * Read the persisted frame for a location/layer.
+ * Returns { t, dataUrl, ageMs } or null when absent/expired from storage.
+ */
+function getCachedRadarFrame(lat, lon, layer) {
   try {
-    const blob = await fetchRadarImageFromWMS(imageUrl);
-    const dataUrl = await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(reader.result);
-      reader.readAsDataURL(blob);
-    });
-    cacheRadarOverlay(lat, lon, layer, dataUrl);
-    return dataUrl;
+    const raw = localStorage.getItem(getRadarOverlayCacheKey(lat, lon, layer));
+    if (!raw) return null;
+    const entry = JSON.parse(raw);
+    if (!entry || !entry.dataUrl) return null;
+    if (Date.now() - entry.timestamp > RADAR_CACHE_STORAGE_TTL) {
+      localStorage.removeItem(getRadarOverlayCacheKey(lat, lon, layer));
+      return null;
+    }
+    return { t: entry.t || null, dataUrl: entry.dataUrl, ageMs: Date.now() - entry.timestamp };
+  } catch {
+    return null;
+  }
+}
+
+function cacheRadarFrame(lat, lon, layer, frame) {
+  const key = getRadarOverlayCacheKey(lat, lon, layer);
+  const payload = JSON.stringify({
+    v: 2,
+    timestamp: Date.now(),
+    t: frame.t || null,
+    dataUrl: frame.dataUrl,
+  });
+  try {
+    localStorage.setItem(key, payload);
+  } catch {
+    // Quota hit — drop the oldest entries and retry once.
+    pruneRadarCache(2);
+    try { localStorage.setItem(key, payload); } catch { /* give up; memory copy is enough */ }
+  }
+  pruneRadarCache();
+}
+
+/**
+ * Get a frame, from cache when it is fresh enough, otherwise fetch it.
+ * Returns { t, dataUrl, fromCache }.
+ */
+async function fetchRadarImageForOverlay(lat, lon, layer, timeIso) {
+  if (lat == null || lon == null) return null;
+
+  // Only serve from cache when the caller did not ask for a specific frame.
+  if (!timeIso) {
+    const cached = getCachedRadarFrame(lat, lon, layer);
+    if (cached && Date.now() - cached.ageMs < RADAR_CACHE_TTL) {
+      return { ...cached, fromCache: true };
+    }
+  }
+
+  try {
+    const frame = await fetchRadarFrameFromWms(lat, lon, layer, timeIso);
+    cacheRadarFrame(lat, lon, layer, frame);
+    return { ...frame, fromCache: false };
   } catch (e) {
     console.error(`[Radar] Failed to fetch ${layer}:`, e);
     return null;
   }
 }
 
-// ===== Overlay-specific cache =====
-function getRadarOverlayCacheKey(lat, lon, layer) {
-  return `hasw_radar_overlay_${layer}_${lat.toFixed(4)}_${lon.toFixed(4)}`;
-}
-
-function getCachedRadarOverlay(lat, lon, layer) {
+// ===== CACHE PRUNING =====
+// Entries are evicted oldest-first once either the count cap or the byte
+// budget is exceeded. Legacy key families (pre-v2 overlays and the old
+// per-location capabilities entries) are removed on sight.
+function pruneRadarCache(extraRemovals = 0) {
   try {
-    const key = getRadarOverlayCacheKey(lat, lon, layer);
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const entry = JSON.parse(raw);
-    if (Date.now() - entry.timestamp > RADAR_CACHE_TTL) {
-      localStorage.removeItem(key);
-      return null;
-    }
-    return entry.dataUrl;
-  } catch {
-    return null;
-  }
-}
+    const entries = [];
+    const legacy = [];
 
-function cacheRadarOverlay(lat, lon, layer, dataUrl) {
-  try {
-    const key = getRadarOverlayCacheKey(lat, lon, layer);
-    localStorage.setItem(key, JSON.stringify({ dataUrl, timestamp: Date.now() }));
-    pruneRadarCache();
-  } catch {}
-}
-
-// ===== RADAR CACHE PRUNING =====
-// Radar images are large base64 data URLs (512x512 PNGs). Without a cap they
-// accumulate per layer/location and can exhaust the ~5MB localStorage quota.
-// Keep the newest RADAR_OVERLAY_CACHE_MAX overlay images; also drop legacy
-// per-location GetCapabilities entries (the key is now global).
-const RADAR_OVERLAY_CACHE_MAX = 8;
-
-function pruneRadarCache() {
-  try {
-    const overlays = [];
-    const toRemove = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key) continue;
-      if (key.startsWith('hasw_radar_capabilities_')) {
-        toRemove.push(key); // legacy per-location caps entries
-      } else if (key.startsWith('hasw_radar_overlay_')) {
-        let ts = 0;
-        try { ts = JSON.parse(localStorage.getItem(key)).timestamp || 0; } catch {}
-        overlays.push({ key, ts });
+      if (key.startsWith('hasw_radar_overlay_') || key.startsWith('hasw_radar_capabilities_')) {
+        legacy.push(key);
+        continue;
       }
+      if (!key.startsWith('hasw_radar2_')) continue;
+
+      const raw = localStorage.getItem(key);
+      let ts = 0;
+      try { ts = JSON.parse(raw).timestamp || 0; } catch { /* tolerate junk */ }
+      entries.push({ key, ts, bytes: (raw ? raw.length : 0) + key.length * 2 });
     }
-    toRemove.forEach(k => localStorage.removeItem(k));
-    overlays.sort((a, b) => b.ts - a.ts);
-    for (let i = RADAR_OVERLAY_CACHE_MAX; i < overlays.length; i++) {
-      localStorage.removeItem(overlays[i].key);
+
+    for (const key of legacy) localStorage.removeItem(key);
+
+    // Drop anything older than the storage window, newest first.
+    const cutoff = Date.now() - RADAR_CACHE_STORAGE_TTL;
+    const live = entries
+      .filter(e => e.ts >= cutoff)
+      .sort((a, b) => b.ts - a.ts);
+
+    // Keep the newest entries while both caps allow it.
+    let bytes = 0;
+    let keep = 0;
+    while (keep < live.length && keep < RADAR_OVERLAY_CACHE_MAX) {
+      if (keep > 0 && bytes + live[keep].bytes > RADAR_CACHE_BUDGET_BYTES) break;
+      bytes += live[keep].bytes;
+      keep++;
     }
-  } catch { /* storage access issues — ignore */ }
+    // Quota-retry path: hand back `extraRemovals` more of the oldest entries.
+    keep = Math.max(0, keep - Math.max(0, extraRemovals | 0));
+
+    for (let i = keep; i < live.length; i++) {
+      localStorage.removeItem(live[i].key);
+    }
+  } catch { /* storage unavailable — ignore */ }
 }
 
-// Clear all radar image/capabilities caches (user preference key
-// 'hasw_radar_overlay' — the selected overlay — is preserved).
-// Used by the manual refresh button so ⟳ truly re-fetches radar tiles.
-// Returns a Map of removed entries (key → raw value) so the caller can
-// restore them if the refresh ends up fetching nothing.
+/**
+ * Clear every radar cache entry (images, timelines, capabilities). Returns a
+ * Map of removed key → raw value so a failed refresh can restore them.
+ * The selected-overlay user preference is preserved.
+ */
 function clearRadarCaches() {
   const removed = new Map();
   try {
@@ -240,19 +377,24 @@ function clearRadarCaches() {
       const key = localStorage.key(i);
       if (!key) continue;
       if (key === 'hasw_radar_overlay') continue; // user preference — keep
-      if (key.startsWith('hasw_radar_')) {
+      if (key.startsWith('hasw_radar')) {
         toRemove.push(key);
         removed.set(key, localStorage.getItem(key));
       }
     }
-    toRemove.forEach(k => localStorage.removeItem(k));
+    for (const key of toRemove) localStorage.removeItem(key);
   } catch { /* ignore */ }
   return removed;
 }
 
-// Make available globally
-window.fetchRadarImageForOverlay = fetchRadarImageForOverlay;
+// ===== EXPORTS =====
 window.fetchAvailableRadarLayers = fetchAvailableRadarLayers;
+window.fetchRadarTimeline = fetchRadarTimeline;
+window.fetchRadarImageForOverlay = fetchRadarImageForOverlay;
+window.getCachedRadarFrame = getCachedRadarFrame;
 window.clearRadarCaches = clearRadarCaches;
+window.getRadarOverlayCacheKey = getRadarOverlayCacheKey;
+window.buildRadarImageUrl = buildRadarImageUrl;
 window.RADAR_LAYERS = RADAR_LAYERS;
 window.RADAR_DEFAULT_OVERLAY = RADAR_DEFAULT_OVERLAY;
+window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;

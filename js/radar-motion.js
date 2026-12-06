@@ -1,0 +1,435 @@
+// ===== RADAR MOTION ESTIMATION & IN-BETWEEN FRAME SYNTHESIS =====
+// Pure numerics, no DOM — deliberately testable from Node as well as browser.
+//
+// Radar frames arrive ~2 minutes apart. Showing them back to back is a
+// slideshow; cross-fading them is a dissolve that ghosts. This module
+// estimates how the echo field moves and renders arbitrary intermediate
+// frames, so the animation travels instead of stepping:
+//
+//   1. intensity()      alpha-weighted reflectivity, box-downsampled to a
+//                       small solver grid. The expensive part, so it is done
+//                       once per frame and cached on it.
+//   2. estimateGlobal() one robust (u,v) for the whole frame — a scale-and-
+//                       translate fit, reweighted so pixels whose echo changed
+//                       for other reasons (cells growing/decaying) cannot drag
+//                       the answer. This is the signal that actually exists in
+//                       the data: at CONUS tile scale the true inter-frame
+//                       motion is only ~1-3 px, so a global fit is both the
+//                       accurate and the affordable choice.
+//   3. computeFlow()    Horn–Schunck dense flow for the *residual* motion
+//                       (after the global term is removed), which is what
+//                       catches rotation, shear and deformation. Optional:
+//                       the caller can skip it when the residual is noise.
+//   4. warpPair()       motion-compensated interpolation. Both frames are
+//                       sampled at the intermediate instant and blended, so
+//                       t=0 reproduces A exactly and t=1 reproduces B exactly.
+//
+// Units: flow vectors are stored in *solver grid cells*. warpPair() converts
+// them to output pixels, so callers never have to reason about resolutions.
+
+(function (global) {
+  'use strict';
+
+  const DEFAULTS = {
+    grid: 128,            // solver resolution (square)
+    iterations: 32,       // Horn–Schunck sweeps
+    smoothingKappa: 0.05, // regulariser as a fraction of the mean gradient
+                          // energy — keeping it relative makes the solver
+                          // scale-invariant (see computeFlow)
+    maxDisplacement: 0.25, // clamp |flow| to a fraction of the grid
+  };
+
+  const GLOBAL_DEFAULTS = {
+    refits: 3,   // IRLS passes (1 unweighted + 2 robust)
+    huber: 1.35, // robust scale multiplier, mean-absolute-residual based
+  };
+
+  // ----- intensity -------------------------------------------------------
+  /**
+   * Box-downsample RGBA into a normalised "how much echo is here" field.
+   * Alpha-weighted luminance, area-normalised so that sparse echo is not
+   * amplified into noise-driven flow.
+   */
+  function intensity(data, w, h, grid) {
+    const gw = Math.max(2, Math.min(grid, w));
+    const gh = Math.max(2, Math.min(grid, h));
+    const out = new Float32Array(gw * gh);
+    const stepX = w / gw;
+    const stepY = h / gh;
+
+    for (let gy = 0; gy < gh; gy++) {
+      const y0 = Math.floor(gy * stepY);
+      const y1 = Math.min(h, Math.max(y0 + 1, Math.floor((gy + 1) * stepY)));
+      for (let gx = 0; gx < gw; gx++) {
+        const x0 = Math.floor(gx * stepX);
+        const x1 = Math.min(w, Math.max(x0 + 1, Math.floor((gx + 1) * stepX)));
+        let sum = 0;
+        for (let y = y0; y < y1; y++) {
+          const row = y * w;
+          for (let x = x0; x < x1; x++) {
+            const i = (row + x) * 4;
+            const a = data[i + 3];
+            if (a === 0) continue;
+            sum += (a / 255) * (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+          }
+        }
+        out[gy * gw + gx] = sum / ((x1 - x0) * (y1 - y0));
+      }
+    }
+    return { gw, gh, data: out };
+  }
+
+  // ----- shared gradient pass --------------------------------------------
+  // Central differences on the mean of the two frames, with clamped borders.
+  function gradients(intensityA, intensityB) {
+    const gw = intensityA.gw;
+    const gh = intensityA.gh;
+    const n = gw * gh;
+    const it = new Float32Array(n);
+    const ix = new Float32Array(n);
+    const iy = new Float32Array(n);
+    const avg = new Float32Array(n);
+
+    for (let i = 0; i < n; i++) {
+      it[i] = intensityB.data[i] - intensityA.data[i];
+      avg[i] = 0.5 * (intensityA.data[i] + intensityB.data[i]);
+    }
+    for (let y = 0; y < gh; y++) {
+      const yUp = y > 0 ? y - 1 : y;
+      const yDn = y < gh - 1 ? y + 1 : y;
+      const rowAbove = yUp * gw;
+      const row = y * gw;
+      const rowBelow = yDn * gw;
+      for (let x = 0; x < gw; x++) {
+        const xL = x > 0 ? x - 1 : x;
+        const xR = x < gw - 1 ? x + 1 : x;
+        const dx = (xR - xL) || 1;
+        const dy = ((rowBelow - rowAbove) / gw) || 1;
+        const i = row + x;
+        ix[i] = (avg[row + xR] - avg[row + xL]) / dx;
+        iy[i] = (avg[rowBelow + x] - avg[rowAbove + x]) / dy;
+      }
+    }
+    return { gw, gh, n, it, ix, iy };
+  }
+
+  // ----- global motion ----------------------------------------------------
+  /**
+   * Single displacement (in grid cells) explaining the whole frame, solved
+   * from the brightness-change equation
+   *     Ix·u + Iy·v + It = 0
+   * aggregated over every pixel, then re-fitted with robust weights so that
+   * pixels whose echo changed for reasons other than motion (growth, decay,
+   * new cells) stop dominating. Returns `explained` — the fraction of the
+   * temporal change the translation accounts for — which the caller uses to
+   * decide whether there is real motion to animate at all.
+   */
+  function estimateGlobal(intensityA, intensityB, options) {
+    const opts = Object.assign({}, GLOBAL_DEFAULTS, options || {});
+    const { gw, gh, n, it, ix, iy } = gradients(intensityA, intensityB);
+
+    function solve(weights) {
+      let a = 0, b = 0, c = 0, d = 0, e = 0;
+      for (let i = 0; i < n; i++) {
+        const gx = ix[i], gy = iy[i];
+        if (gx === 0 && gy === 0) continue;
+        const w = weights[i];
+        if (w <= 0) continue;
+        a += w * gx * gx;
+        b += w * gx * gy;
+        c += w * gy * gy;
+        d += -w * gx * it[i];
+        e += -w * gy * it[i];
+      }
+      // Tiny ridge keeps a degenerate (textureless) frame from dividing by 0.
+      const ridge = 1e-6 * (a + c);
+      a += ridge;
+      c += ridge;
+      const det = a * c - b * b;
+      if (Math.abs(det) < 1e-18) return null;
+      const u = (c * d - b * e) / det;
+      const v = (a * e - b * d) / det;
+      return { u, v };
+    }
+
+    const uniform = new Float32Array(n).fill(1);
+    let sol = solve(uniform);
+    if (!sol) return { u: 0, v: 0, explained: 0, gw, gh };
+
+    // Robust scale from the residuals of the plain fit, then re-fit.
+    const weights = new Float32Array(n);
+    let absSum = 0;
+    for (let i = 0; i < n; i++) {
+      const r = ix[i] * sol.u + iy[i] * sol.v + it[i];
+      weights[i] = Math.abs(r);
+      absSum += Math.abs(r);
+    }
+    const scale = Math.max(absSum / n * opts.huber, 1e-9);
+
+    let explained = 0;
+    for (let refit = 0; refit < opts.refits; refit++) {
+      for (let i = 0; i < n; i++) {
+        const r = weights[i] / scale;
+        weights[i] = 1 / (1 + r); // smooth redescending weight
+      }
+      const next = solve(weights);
+      if (!next) break;
+      sol = next;
+    }
+
+    // How much of the temporal change does this translation explain?
+    let num = 0, den = 0;
+    for (let i = 0; i < n; i++) {
+      const r = ix[i] * sol.u + iy[i] * sol.v + it[i];
+      num += weights[i] * r * r;
+      den += weights[i] * it[i] * it[i];
+    }
+    explained = den > 1e-12 ? Math.max(0, 1 - num / den) : 0;
+
+    return { u: sol.u, v: sol.v, explained, gw, gh };
+  }
+
+  // ----- dense flow -------------------------------------------------------
+  /**
+   * Horn–Schunck dense flow. When `globalShift` ({u,v} in grid cells) is
+   * given, that motion is removed from the brightness-change term first, so
+   * the solver only has to explain what is left — much better conditioned,
+   * because the global drift is the part HS least likes to represent.
+   */
+  function computeFlow(intensityA, intensityB, options) {
+    const opts = Object.assign({}, DEFAULTS, options || {});
+    const { gw, gh, n, it, ix, iy } = gradients(intensityA, intensityB);
+    const shiftU = opts.globalShift ? opts.globalShift.u : 0;
+    const shiftV = opts.globalShift ? opts.globalShift.v : 0;
+
+    let u = new Float32Array(n);
+    let v = new Float32Array(n);
+
+    // Horn–Schunck trades data fidelity for smoothness:
+    //   u = u_avg - Ix*(Ix*u_avg + Iy*v_avg + It) / (alpha^2 + Ix^2 + Iy^2)
+    // Scaling the whole image by s scales the data term by s^2, so a fixed
+    // alpha would either crush the flow to zero (small gradients, e.g. a
+    // blurry low-contrast field) or let noise run wild (sharp gradients).
+    // Deriving alpha from the mean gradient energy makes it scale-invariant.
+    let gradEnergy = 0;
+    for (let i = 0; i < n; i++) gradEnergy += ix[i] * ix[i] + iy[i] * iy[i];
+    gradEnergy /= n;
+    if (gradEnergy <= 1e-12) {
+      return { gw, gh, u, v, energy: 0 }; // featureless field: nothing to track
+    }
+    const alpha2 = opts.smoothingKappa * gradEnergy;
+    const maxDisp = opts.maxDisplacement * Math.max(gw, gh);
+
+    // Gauss–Seidel (in-place) converges about twice as fast per sweep as the
+    // Jacobi form, which matters because the global smoothness term makes HS
+    // converge slowly.
+    for (let iter = 0; iter < opts.iterations; iter++) {
+      for (let y = 0; y < gh; y++) {
+        const yUp = y > 0 ? y - 1 : y;
+        const yDn = y < gh - 1 ? y + 1 : y;
+        const rowUp = yUp * gw;
+        const row = y * gw;
+        const rowDn = yDn * gw;
+
+        for (let x = 0; x < gw; x++) {
+          const xL = x > 0 ? x - 1 : x;
+          const xR = x < gw - 1 ? x + 1 : x;
+          const i = row + x;
+
+          const uAvg = (u[rowUp + x] + u[rowDn + x] + u[row + xL] + u[row + xR]) * 0.25;
+          const vAvg = (v[rowUp + x] + v[rowDn + x] + v[row + xL] + v[row + xR]) * 0.25;
+
+          const den = alpha2 + ix[i] * ix[i] + iy[i] * iy[i];
+          const ip = ix[i] * uAvg + iy[i] * vAvg + it[i] - (ix[i] * shiftU + iy[i] * shiftV);
+          u[i] = uAvg - (ix[i] * ip) / den;
+          v[i] = vAvg - (iy[i] * ip) / den;
+        }
+      }
+    }
+
+    // Clamp runaway vectors (undefined regions can drift).
+    let energySum = 0;
+    for (let i = 0; i < n; i++) {
+      const mag = Math.sqrt(u[i] * u[i] + v[i] * v[i]);
+      if (mag > maxDisp) {
+        const k = maxDisp / mag;
+        u[i] *= k;
+        v[i] *= k;
+        energySum += maxDisp;
+      } else {
+        energySum += mag;
+      }
+    }
+
+    return { gw, gh, u, v, energy: energySum / n };
+  }
+
+  /** Sum of a uniform global offset and a dense field, for warpPair(). */
+  function addFlow(global, dense) {
+    if (!global || (global.u === 0 && global.v === 0)) return dense;
+    const u = new Float32Array(dense.u.length);
+    const v = new Float32Array(dense.v.length);
+    for (let i = 0; i < u.length; i++) {
+      u[i] = dense.u[i] + global.u;
+      v[i] = dense.v[i] + global.v;
+    }
+    return { gw: dense.gw, gh: dense.gh, u, v, energy: dense.energy };
+  }
+
+  /**
+   * Box-blur a flow field in grid space (in place).
+   *
+   * Flow solved from a 2-minute radar pair is noisy at the cell level — the
+   * residual is dominated by reflectivity evolution, not advection. One pass of
+   * a small box removes the single-cell speckle that would otherwise read as
+   * shimmering during the warp, while leaving the genuinely smooth wind field
+   * untouched (a box blur is a no-op on a constant field).
+   */
+  function blurFlow(flow, radius) {
+    const r = Math.max(0, Math.min(3, radius | 0));
+    if (r === 0) return flow;
+
+    const { gw, gh } = flow;
+    const n = gw * gh;
+    const su = new Float32Array(n);
+    const sv = new Float32Array(n);
+
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        let accU = 0, accV = 0, c = 0;
+        for (let dy = -r; dy <= r; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= gh) continue;
+          for (let dx = -r; dx <= r; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= gw) continue;
+            const i = yy * gw + xx;
+            accU += flow.u[i];
+            accV += flow.v[i];
+            c++;
+          }
+        }
+        const j = y * gw + x;
+        su[j] = accU / c;
+        sv[j] = accV / c;
+      }
+    }
+
+    flow.u.set(su);
+    flow.v.set(sv);
+    return flow;
+  }
+
+  // ----- warping ----------------------------------------------------------
+  function sampleBilinear(src, w, h, x, y, out) {
+    let fx = x - 0.5;
+    let fy = y - 0.5;
+    if (fx < 0) fx = 0;
+    if (fy < 0) fy = 0;
+    if (fx > w - 1) fx = w - 1;
+    if (fy > h - 1) fy = h - 1;
+
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const x1 = x0 + 1 < w ? x0 + 1 : x0;
+    const y1 = y0 + 1 < h ? y0 + 1 : y0;
+    const tx = fx - x0;
+    const ty = fy - y0;
+
+    const i00 = (y0 * w + x0) * 4;
+    const i10 = (y0 * w + x1) * 4;
+    const i01 = (y1 * w + x0) * 4;
+    const i11 = (y1 * w + x1) * 4;
+
+    const w00 = (1 - tx) * (1 - ty);
+    const w10 = tx * (1 - ty);
+    const w01 = (1 - tx) * ty;
+    const w11 = tx * ty;
+
+    out[0] = src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11;
+    out[1] = src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11;
+    out[2] = src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11;
+    out[3] = src[i00 + 3] * w00 + src[i10 + 3] * w10 + src[i01 + 3] * w01 + src[i11 + 3] * w11;
+  }
+
+  const _sA = [0, 0, 0, 0];
+  const _sB = [0, 0, 0, 0];
+
+  /**
+   * Render the frame at `t` ∈ [0,1] between a and b.
+   *
+   * Both sources are sampled at the intermediate instant, which is what keeps
+   * the blend from ghosting:
+   *   A sampled at p - t·flow        (advanced toward its future position)
+   *   B sampled at p + (1-t)·flow    (pulled back from its past position)
+   * Because B(q) ≈ A(q - flow(q)), both samples describe the same echo from
+   * the same instant; t=0 returns A and t=1 returns B exactly.
+   *
+   * Compositing happens in premultiplied space and is un-premultiplied on the
+   * way out, because canvas ImageData expects straight (non-premultiplied)
+   * alpha.
+   */
+  function warpPair(out, outW, outH, a, b, flow, t) {
+    const sx = outW / flow.gw;
+    const sy = outH / flow.gh;
+    const gw1 = flow.gw - 1;
+    const gh1 = flow.gh - 1;
+    const wa = 1 - t;
+    const wb = t;
+    const back = 1 - t; // how far B is pulled back toward A
+
+    for (let y = 0; y < outH; y++) {
+      const fy = (y / Math.max(1, outH - 1)) * gh1;
+      const y0 = Math.floor(fy);
+      const y1 = y0 + 1 < flow.gh ? y0 + 1 : y0;
+      const ty = fy - y0;
+
+      for (let x = 0; x < outW; x++) {
+        const fx = (x / Math.max(1, outW - 1)) * gw1;
+        const x0 = Math.floor(fx);
+        const x1 = x0 + 1 < flow.gw ? x0 + 1 : x0;
+        const tx = fx - x0;
+
+        const u = (flow.u[y0 * flow.gw + x0] * (1 - tx) + flow.u[y0 * flow.gw + x1] * tx) * (1 - ty)
+                + (flow.u[y1 * flow.gw + x0] * (1 - tx) + flow.u[y1 * flow.gw + x1] * tx) * ty;
+        const v = (flow.v[y0 * flow.gw + x0] * (1 - tx) + flow.v[y0 * flow.gw + x1] * tx) * (1 - ty)
+                + (flow.v[y1 * flow.gw + x0] * (1 - tx) + flow.v[y1 * flow.gw + x1] * tx) * ty;
+
+        const dx = u * sx;
+        const dy = v * sy;
+
+        sampleBilinear(a, outW, outH, x + 0.5 - t * dx, y + 0.5 - t * dy, _sA);
+        sampleBilinear(b, outW, outH, x + 0.5 + back * dx, y + 0.5 + back * dy, _sB);
+
+        const aA = _sA[3] / 255;
+        const aB = _sB[3] / 255;
+        const alpha = aA * wa + aB * wb;
+
+        const i = (y * outW + x) * 4;
+        if (alpha <= 0.004) {
+          out[i] = 0; out[i + 1] = 0; out[i + 2] = 0; out[i + 3] = 0;
+          continue;
+        }
+        const inv = 1 / alpha;
+        out[i] = (_sA[0] * aA * wa + _sB[0] * aB * wb) * inv;
+        out[i + 1] = (_sA[1] * aA * wa + _sB[1] * aB * wb) * inv;
+        out[i + 2] = (_sA[2] * aA * wa + _sB[2] * aB * wb) * inv;
+        out[i + 3] = alpha * 255;
+      }
+    }
+  }
+
+  const RadarMotion = {
+    DEFAULTS,
+    intensity,
+    gradients,
+    estimateGlobal,
+    computeFlow,
+    addFlow,
+    blurFlow,
+    warpPair,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = RadarMotion;
+  global.RadarMotion = RadarMotion;
+})(typeof window !== 'undefined' ? window : globalThis);
