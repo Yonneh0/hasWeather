@@ -34,6 +34,23 @@ body {
   pointer-events: none;
   z-index: 0;
   opacity: 0.35;
+  overflow: hidden;
+}
+
+/* The radar bitmap is square, so `object-fit: cover` reduces to a centred
+   square whose side is the larger viewport dimension — which is exactly what
+   100vmax gives us, with no JS resize handling and no reliance on object-fit
+   applying to <canvas>. Keeping this in sync with js/main.js's marker maths
+   (scale = max(vw, vh) / RADAR_IMAGE_SIZE) is what makes storm markers line up
+   with the echo they describe. */
+#radar-background .radar-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100vmax;
+  height: 100vmax;
+  transform: translate(-50%, -50%);
+  display: block;
 }
 /* ===== LAYOUT - Core layout and structural styles ===== */
 

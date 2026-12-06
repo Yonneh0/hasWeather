@@ -35,6 +35,23 @@ body {
   pointer-events: none;
   z-index: 0;
   opacity: 0.35;
+  overflow: hidden;
+}
+
+/* The radar bitmap is square, so `object-fit: cover` reduces to a centred
+   square whose side is the larger viewport dimension — which is exactly what
+   100vmax gives us, with no JS resize handling and no reliance on object-fit
+   applying to <canvas>. Keeping this in sync with js/main.js's marker maths
+   (scale = max(vw, vh) / RADAR_IMAGE_SIZE) is what makes storm markers line up
+   with the echo they describe. */
+#radar-background .radar-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100vmax;
+  height: 100vmax;
+  transform: translate(-50%, -50%);
+  display: block;
 }
 /* ===== LAYOUT - Core layout and structural styles ===== */
 
@@ -4320,25 +4337,9 @@ function getCityShortestTTL(city) {
     } catch {}
   }
 
-  // Radar cache — only relevant when overlay is displayed (not "none")
-  if (typeof RADAR_LAYERS !== 'undefined' && typeof _selectedRadarOverlay !== 'undefined') {
-    const activeOverlay = _selectedRadarOverlay || 'qcd-composite';
-    // Skip radar TTL if overlay is "none"
-    if (activeOverlay !== 'none') {
-      const layerName = RADAR_LAYERS[activeOverlay]
-        ? RADAR_LAYERS[activeOverlay].wmsLayer
-        : activeOverlay;
-      const radarKey = `hasw_radar_overlay_${layerName}_${lat.toFixed(4)}_${lon.toFixed(4)}`;
-      const radarEntry = localStorage.getItem(radarKey);
-      if (radarEntry) {
-        try {
-          const entry = JSON.parse(radarEntry);
-          const remaining = RADAR_CACHE_TTL - (Date.now() - entry.timestamp);
-          if (remaining < shortest) shortest = remaining;
-        } catch {}
-      }
-    }
-  }
+  // Radar is deliberately absent here: js/radar-player.js polls the WMS time
+  // dimension on the source's own ~2-minute cadence, so no part of this TTL
+  // calculation can make the radar fresher — only wasteful.
 
   return shortest === Infinity ? MIN_BACKGROUND_REFRESH_MS : shortest;
 }
@@ -4443,6 +4444,11 @@ async function refresh() {
   // went offline), restore the previous cache instead of an empty grid.
   const cacheBackup = DataCache.snapshotAll();
   const radarBackup = (typeof clearRadarCaches === 'function') ? clearRadarCaches() : new Map();
+  // The radar ring buffer holds decoded frames, not cache entries, so dropping
+  // localStorage does not drop those — tell the player to start over.
+  if (window.RadarPlayer && typeof window.RadarPlayer.reset === 'function') {
+    window.RadarPlayer.reset();
+  }
   DataCache.invalidateAll();
   _nearbyCache = null;
   _nearbyCacheTime = 0;
@@ -6334,41 +6340,67 @@ function nwsToAppData(city, nwsData) {
 
 </script>
 <script>
-// ===== WEATHER.GOV RADAR API CLIENT (SIMPLIFIED) =====
-// Fetches the current radar image from NOAA/NCEP GeoServer WMS service.
-// Caches multiple overlays in localStorage by location + layer.
+// ===== RADAR DATA SOURCE — NOAA/NCEP MRMS WMS =====
+// Server: https://opengeo.ncep.noaa.gov/geoserver/conus/
+//
+// This is an OGC WMS 1.1.1 service over the MRMS (Multi-Radar Multi-Sensor)
+// quality-controlled CONUS mosaic. Two properties of the service drive the
+// design below (both verified against the live GetCapabilities document):
+//
+//   1. Every layer publishes a `time` dimension holding ~40 frames, one every
+//      ~2 minutes. That is the honest upper bound on refresh rate — asking
+//      more often just re-downloads the same frame.
+//   2. Frames are addressable by timestamp (`TIME=`), and `nearestValue="1"`
+//      snaps any timestamp to the closest retained frame. So we can name the
+//      exact frame we want, dedupe it in cache, and backfill history.
+//
+// Storage: radar frames are the only large payloads in localStorage, so they
+// get an explicit byte budget (RADAR_CACHE_BUDGET_BYTES) on top of the entry
+// count cap, and are requested as 8-bit PNG — ~2.3x smaller than RGBA PNG at
+// no visible cost, because the reflectivity colormaps use far fewer than 256
+// distinct colours (measured: 97-513 colours per tile).
 
 const RADAR_WMS_BASE = 'https://opengeo.ncep.noaa.gov/geoserver/conus/';
-const RADAR_IMAGE_SIZE = 512;
-const RADAR_BBOX_RADIUS_KM = 200;
+const RADAR_IMAGE_SIZE = 512;      // WMS render size, pixels per edge
+const RADAR_BBOX_RADIUS_KM = 200; // square area centred on the user
 
-// EPSG:3857 / Web Mercator constants
-const WEB_MERCATOR_SEMI_MAJOR_AXIS = 20037508.34;
-const EARTH_RADIUS_KM = 6371;
+// ===== CADENCE =====
+// How often new data actually appears at the source.
+const RADAR_SOURCE_INTERVAL_MS = 2 * 60 * 1000;
+// Spread concurrent clients away from the top of the minute.
+const RADAR_POLL_JITTER_MS = 20 * 1000;
+// A cached frame stays "fresh enough to display" for three source cycles.
+const RADAR_CACHE_TTL = RADAR_SOURCE_INTERVAL_MS * 3;
+// Keep stale frames around longer than TTL so a returning visitor still gets
+// an instant paint; they are simply marked old and immediately refreshed.
+const RADAR_CACHE_STORAGE_TTL = 30 * 60 * 1000;
+// The time extent is re-read at most once per source cycle.
+const RADAR_TIMELINE_TTL = RADAR_SOURCE_INTERVAL_MS;
 
-// WMS fetch settings
+// ===== CACHE BUDGET =====
+const RADAR_OVERLAY_CACHE_MAX = 8;
+const RADAR_CACHE_BUDGET_BYTES = 2.25 * 1024 * 1024;
+
+// 8-bit PNG keeps the WMS alpha channel and is ~2.3x smaller than image/png
+// (155 KB vs 362 KB for a busy 512x512 CONUS tile).
+const RADAR_WMS_FORMAT = 'image/png8';
+
 const RADAR_WMS_TIMEOUT_MS = 15000;
 
-// Cache TTL — radar updates every ~2 minutes, so 5 min is safe
-const RADAR_CACHE_TTL = 5 * 60 * 1000;
-
-// Available radar overlays
+// ===== LAYERS =====
 const RADAR_LAYERS = {
-  'base':         { wmsLayer: 'conus_bref_qcd',  label: 'Base Reflectivity' },
-  'qcd-composite':    { wmsLayer: 'conus_cref_qcd',   label: 'Composite Reflectivity (QCD)' },
-  'echo_tops':    { wmsLayer: 'conus_neet_v18',   label: 'Echo Tops' },
-  'precip_type':  { wmsLayer: 'conus_pcpn_typ',   label: 'Precipitation Type' },
+  'base':           { wmsLayer: 'conus_bref_qcd', label: 'Base Reflectivity' },
+  'qcd-composite':  { wmsLayer: 'conus_cref_qcd', label: 'Composite Reflectivity (QCD)' },
+  'echo_tops':      { wmsLayer: 'conus_neet_v18', label: 'Echo Tops' },
+  'precip_type':    { wmsLayer: 'conus_pcpn_typ', label: 'Precipitation Type' },
 };
 
 const RADAR_DEFAULT_OVERLAY = 'qcd-composite'; // Default: QCD Composite Reflectivity
 
-// ===== GetCapabilities cache key =====
-// GetCapabilities describes the WMS SERVER's layers — it is location-independent.
-// Key it globally (legacy keys embedded lat/lon and caused a re-fetch on every
-// coordinate change); old per-location entries are cleaned up in pruneRadarCache().
-function getCapabilitiesCacheKey(lat, lon) {
-  return 'hasw_radar_capabilities';
-}
+// ===== GEOMETRY =====
+// EPSG:3857 / Web Mercator constants
+const WEB_MERCATOR_SEMI_MAJOR_AXIS = 20037508.34;
+const EARTH_RADIUS_KM = 6371;
 
 function lonToX(lon) {
   return lon * WEB_MERCATOR_SEMI_MAJOR_AXIS / 180;
@@ -6391,38 +6423,58 @@ function latLonToBboxEPSG3857(lat, lon, radiusKm) {
   ];
 }
 
-function buildRadarImageUrl(lat, lon, layer) {
+/**
+ * Build a GetMap URL for one exact frame of a layer.
+ * `timeIso` makes the URL deterministic — the same frame always maps to the
+ * same URL, which is what lets the cache key off the frame instead of the
+ * wall clock.
+ */
+function buildRadarImageUrl(lat, lon, layer, timeIso) {
   const bbox = latLonToBboxEPSG3857(lat, lon, RADAR_BBOX_RADIUS_KM);
 
-  return `${RADAR_WMS_BASE}${layer}/wms?` +
-    'SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&FORMAT=image/png' +
+  let url = `${RADAR_WMS_BASE}${layer}/wms?` +
+    'SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1' +
+    `&FORMAT=${encodeURIComponent(RADAR_WMS_FORMAT)}` +
     `&LAYERS=${encodeURIComponent(layer)}` +
     `&WIDTH=${RADAR_IMAGE_SIZE}&HEIGHT=${RADAR_IMAGE_SIZE}` +
     '&SRS=EPSG:3857&BBOX=' + bbox.join(',');
+
+  // TRANSPARENT=TRUE gives real alpha instead of an opaque white backdrop —
+  // the previous code had to re-derive transparency by keying out white,
+  // which also punched holes in pale echos.
+  if (timeIso) url += `&TIME=${encodeURIComponent(timeIso)}`;
+  return url + '&TRANSPARENT=TRUE';
+}
+
+// ===== CAPABILITIES / TIMELINE =====
+// GetCapabilities describes the WMS server, so it is location-independent.
+const RADAR_CAPS_CACHE_KEY = 'hasw_radar_capabilities';
+const RADAR_CAPS_CACHE_TTL = 50 * 60 * 1000;
+
+function radarTimelineCacheKey(layer) {
+  return `hasw_radar_timeline_${layer}`;
 }
 
 /**
- * Fetch available radar layers using WMS GetCapabilities.
- * Returns an array of layer objects: { name, label }
+ * Available radar layers (from GetCapabilities), cached for 50 minutes.
+ * Returns [{ name, label }]. Falls back to the built-in RADAR_LAYERS.
  */
-async function fetchAvailableRadarLayers(lat, lon) {
-  const cacheKey = getCapabilitiesCacheKey(lat, lon);
+async function fetchAvailableRadarLayers() {
   try {
-    const raw = localStorage.getItem(cacheKey);
+    const raw = localStorage.getItem(RADAR_CAPS_CACHE_KEY);
     if (raw) {
       const entry = JSON.parse(raw);
-      if (Date.now() - entry.timestamp < RADAR_CACHE_TTL * 10) { // cache GetCaps for 50 min
-        return entry.data;
+      if (Date.now() - entry.timestamp < RADAR_CAPS_CACHE_TTL && Array.isArray(entry.layers)) {
+        return entry.layers;
       }
     }
-  } catch {}
+  } catch { /* fall through to network */ }
 
   const capsUrl = `${RADAR_WMS_BASE}conus_bref_qcd/wms?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.1.1`;
   try {
     const resp = await fetch(capsUrl);
     const text = await resp.text();
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(text, 'text/xml');
+    const doc = new DOMParser().parseFromString(text, 'text/xml');
     const layers = [];
 
     for (const layerEl of doc.querySelectorAll('Layer')) {
@@ -6431,143 +6483,234 @@ async function fetchAvailableRadarLayers(lat, lon) {
       if (nameEl) {
         const name = nameEl.textContent.trim();
         if (name.startsWith('conus_') && !name.includes('_anl')) {
-          layers.push({
-            name: name,
-            label: titleEl ? titleEl.textContent.trim() : name,
-          });
+          layers.push({ name, label: titleEl ? titleEl.textContent.trim() : name });
         }
       }
     }
 
-    // Save to cache
-    localStorage.setItem(cacheKey, JSON.stringify({
-      data: layers,
-      timestamp: Date.now(),
-    }));
+    try {
+      localStorage.setItem(RADAR_CAPS_CACHE_KEY, JSON.stringify({ layers, timestamp: Date.now() }));
+    } catch { /* quota — cache is best effort */ }
 
-    return layers;
+    return layers.length ? layers : fallbackRadarLayers();
   } catch (e) {
     console.warn('[Radar] GetCapabilities failed:', e);
-    return Object.entries(RADAR_LAYERS).map(([key, val]) => ({ name: val.wmsLayer, label: val.label }));
+    return fallbackRadarLayers();
   }
 }
 
-// ===== FETCH =====
-async function fetchRadarImageFromWMS(url) {
+function fallbackRadarLayers() {
+  return Object.entries(RADAR_LAYERS).map(([key, val]) => ({ name: val.wmsLayer, label: val.label }));
+}
+
+/**
+ * The frame timeline for a layer: { latest, times: [...ascending ISO8601] }.
+ * `latest` comes from the Extent's default attribute (the newest retained
+ * frame); `times` is the retained window, ~40 entries spanning ~80 minutes.
+ * Cached for one source cycle so a poll cycle costs a single small request.
+ */
+async function fetchRadarTimeline(layer) {
+  const key = radarTimelineCacheKey(layer);
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const entry = JSON.parse(raw);
+      if (Date.now() - entry.timestamp < RADAR_TIMELINE_TTL && entry.data && entry.data.times) {
+        return entry.data;
+      }
+    }
+  } catch { /* fall through */ }
+
+  const capsUrl = `${RADAR_WMS_BASE}${layer}/wms?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.1.1`;
+  const resp = await fetch(capsUrl);
+  const text = await resp.text();
+
+  const extentMatch = text.match(/<Extent\b[^>]*\bname="time"[^>]*>([\s\S]*?)<\/Extent>/i);
+  if (!extentMatch) throw new Error('No time dimension in capabilities');
+
+  const attrs = extentMatch[0];
+  const defaultMatch = attrs.match(/\bdefault="([^"]+)"/i);
+  const times = extentMatch[1]
+    .split(',')
+    .map(s => s.trim())
+    .filter(s => /^\d{4}-\d{2}-\d{2}T/.test(s));
+
+  times.sort();
+  const latest = defaultMatch ? defaultMatch[1] : (times.length ? times[times.length - 1] : null);
+  if (!latest) throw new Error('Empty time extent');
+
+  const data = { latest, times, timestamp: Date.now() };
+  try {
+    localStorage.setItem(key, JSON.stringify({ data, timestamp: Date.now() }));
+  } catch { /* quota */ }
+  return data;
+}
+
+// ===== NETWORK =====
+async function fetchRadarImageBytes(url) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), RADAR_WMS_TIMEOUT_MS);
 
   try {
     const response = await fetch(url, { signal: controller.signal });
-    clearTimeout(timeout);
-
-    if (!response.ok) {
-      throw new Error(`WMS GetMap failed: ${response.status}`);
-    }
+    if (!response.ok) throw new Error(`WMS GetMap failed: ${response.status}`);
 
     const contentType = response.headers.get('content-type') || '';
     if (!contentType.includes('image/')) {
       throw new Error(`Unexpected content type: ${contentType}`);
     }
-
     return await response.blob();
-  } catch (e) {
+  } finally {
     clearTimeout(timeout);
-    throw e;
   }
 }
 
-/**
- * Fetch radar image for a specific overlay layer.
- * @param {string} lat
- * @param {string} lon
- * @param {string} layer - WMS layer name (e.g., 'conus_bref_qcd')
- * @returns {Promise<string|null>} data URL string
- */
-async function fetchRadarImageForOverlay(lat, lon, layer) {
-  const cached = getCachedRadarOverlay(lat, lon, layer);
-  if (cached) return cached;
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('FileReader failed'));
+    reader.readAsDataURL(blob);
+  });
+}
 
-  const imageUrl = buildRadarImageUrl(lat, lon, layer);
+/**
+ * Fetch one frame (not cached). Returns { t, dataUrl, bytes }.
+ * `t` is null when the server's "latest" frame was requested implicitly.
+ */
+async function fetchRadarFrameFromWms(lat, lon, layer, timeIso) {
+  const blob = await fetchRadarImageBytes(buildRadarImageUrl(lat, lon, layer, timeIso));
+  const dataUrl = await blobToDataUrl(blob);
+  return { t: timeIso || null, dataUrl, bytes: blob.size };
+}
+
+// ===== PERSISTENT CACHE =====
+// Key granularity is ~1.1 km (COORD_ROUND_PRECISION), matching cache.js. The
+// old 4-decimal keys minted a brand new entry every time the GPS jittered a
+// few metres, which is what drove the storage blowouts this budget now caps.
+function getRadarOverlayCacheKey(lat, lon, layer) {
+  const la = (Math.round(lat * COORD_ROUND_PRECISION) / COORD_ROUND_PRECISION).toFixed(2);
+  const lo = (Math.round(lon * COORD_ROUND_PRECISION) / COORD_ROUND_PRECISION).toFixed(2);
+  return `hasw_radar2_${layer}_${la}_${lo}`;
+}
+
+/**
+ * Read the persisted frame for a location/layer.
+ * Returns { t, dataUrl, ageMs } or null when absent/expired from storage.
+ */
+function getCachedRadarFrame(lat, lon, layer) {
   try {
-    const blob = await fetchRadarImageFromWMS(imageUrl);
-    const dataUrl = await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(reader.result);
-      reader.readAsDataURL(blob);
-    });
-    cacheRadarOverlay(lat, lon, layer, dataUrl);
-    return dataUrl;
+    const raw = localStorage.getItem(getRadarOverlayCacheKey(lat, lon, layer));
+    if (!raw) return null;
+    const entry = JSON.parse(raw);
+    if (!entry || !entry.dataUrl) return null;
+    if (Date.now() - entry.timestamp > RADAR_CACHE_STORAGE_TTL) {
+      localStorage.removeItem(getRadarOverlayCacheKey(lat, lon, layer));
+      return null;
+    }
+    return { t: entry.t || null, dataUrl: entry.dataUrl, ageMs: Date.now() - entry.timestamp };
+  } catch {
+    return null;
+  }
+}
+
+function cacheRadarFrame(lat, lon, layer, frame) {
+  const key = getRadarOverlayCacheKey(lat, lon, layer);
+  const payload = JSON.stringify({
+    v: 2,
+    timestamp: Date.now(),
+    t: frame.t || null,
+    dataUrl: frame.dataUrl,
+  });
+  try {
+    localStorage.setItem(key, payload);
+  } catch {
+    // Quota hit — drop the oldest entries and retry once.
+    pruneRadarCache(2);
+    try { localStorage.setItem(key, payload); } catch { /* give up; memory copy is enough */ }
+  }
+  pruneRadarCache();
+}
+
+/**
+ * Get a frame, from cache when it is fresh enough, otherwise fetch it.
+ * Returns { t, dataUrl, fromCache }.
+ */
+async function fetchRadarImageForOverlay(lat, lon, layer, timeIso) {
+  if (lat == null || lon == null) return null;
+
+  // Only serve from cache when the caller did not ask for a specific frame.
+  if (!timeIso) {
+    const cached = getCachedRadarFrame(lat, lon, layer);
+    if (cached && Date.now() - cached.ageMs < RADAR_CACHE_TTL) {
+      return { ...cached, fromCache: true };
+    }
+  }
+
+  try {
+    const frame = await fetchRadarFrameFromWms(lat, lon, layer, timeIso);
+    cacheRadarFrame(lat, lon, layer, frame);
+    return { ...frame, fromCache: false };
   } catch (e) {
     console.error(`[Radar] Failed to fetch ${layer}:`, e);
     return null;
   }
 }
 
-// ===== Overlay-specific cache =====
-function getRadarOverlayCacheKey(lat, lon, layer) {
-  return `hasw_radar_overlay_${layer}_${lat.toFixed(4)}_${lon.toFixed(4)}`;
-}
-
-function getCachedRadarOverlay(lat, lon, layer) {
+// ===== CACHE PRUNING =====
+// Entries are evicted oldest-first once either the count cap or the byte
+// budget is exceeded. Legacy key families (pre-v2 overlays and the old
+// per-location capabilities entries) are removed on sight.
+function pruneRadarCache(extraRemovals = 0) {
   try {
-    const key = getRadarOverlayCacheKey(lat, lon, layer);
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const entry = JSON.parse(raw);
-    if (Date.now() - entry.timestamp > RADAR_CACHE_TTL) {
-      localStorage.removeItem(key);
-      return null;
-    }
-    return entry.dataUrl;
-  } catch {
-    return null;
-  }
-}
+    const entries = [];
+    const legacy = [];
 
-function cacheRadarOverlay(lat, lon, layer, dataUrl) {
-  try {
-    const key = getRadarOverlayCacheKey(lat, lon, layer);
-    localStorage.setItem(key, JSON.stringify({ dataUrl, timestamp: Date.now() }));
-    pruneRadarCache();
-  } catch {}
-}
-
-// ===== RADAR CACHE PRUNING =====
-// Radar images are large base64 data URLs (512x512 PNGs). Without a cap they
-// accumulate per layer/location and can exhaust the ~5MB localStorage quota.
-// Keep the newest RADAR_OVERLAY_CACHE_MAX overlay images; also drop legacy
-// per-location GetCapabilities entries (the key is now global).
-const RADAR_OVERLAY_CACHE_MAX = 8;
-
-function pruneRadarCache() {
-  try {
-    const overlays = [];
-    const toRemove = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key) continue;
-      if (key.startsWith('hasw_radar_capabilities_')) {
-        toRemove.push(key); // legacy per-location caps entries
-      } else if (key.startsWith('hasw_radar_overlay_')) {
-        let ts = 0;
-        try { ts = JSON.parse(localStorage.getItem(key)).timestamp || 0; } catch {}
-        overlays.push({ key, ts });
+      if (key.startsWith('hasw_radar_overlay_') || key.startsWith('hasw_radar_capabilities_')) {
+        legacy.push(key);
+        continue;
       }
+      if (!key.startsWith('hasw_radar2_')) continue;
+
+      const raw = localStorage.getItem(key);
+      let ts = 0;
+      try { ts = JSON.parse(raw).timestamp || 0; } catch { /* tolerate junk */ }
+      entries.push({ key, ts, bytes: (raw ? raw.length : 0) + key.length * 2 });
     }
-    toRemove.forEach(k => localStorage.removeItem(k));
-    overlays.sort((a, b) => b.ts - a.ts);
-    for (let i = RADAR_OVERLAY_CACHE_MAX; i < overlays.length; i++) {
-      localStorage.removeItem(overlays[i].key);
+
+    for (const key of legacy) localStorage.removeItem(key);
+
+    // Drop anything older than the storage window, newest first.
+    const cutoff = Date.now() - RADAR_CACHE_STORAGE_TTL;
+    const live = entries
+      .filter(e => e.ts >= cutoff)
+      .sort((a, b) => b.ts - a.ts);
+
+    // Keep the newest entries while both caps allow it.
+    let bytes = 0;
+    let keep = 0;
+    while (keep < live.length && keep < RADAR_OVERLAY_CACHE_MAX) {
+      if (keep > 0 && bytes + live[keep].bytes > RADAR_CACHE_BUDGET_BYTES) break;
+      bytes += live[keep].bytes;
+      keep++;
     }
-  } catch { /* storage access issues — ignore */ }
+    // Quota-retry path: hand back `extraRemovals` more of the oldest entries.
+    keep = Math.max(0, keep - Math.max(0, extraRemovals | 0));
+
+    for (let i = keep; i < live.length; i++) {
+      localStorage.removeItem(live[i].key);
+    }
+  } catch { /* storage unavailable — ignore */ }
 }
 
-// Clear all radar image/capabilities caches (user preference key
-// 'hasw_radar_overlay' — the selected overlay — is preserved).
-// Used by the manual refresh button so ⟳ truly re-fetches radar tiles.
-// Returns a Map of removed entries (key → raw value) so the caller can
-// restore them if the refresh ends up fetching nothing.
+/**
+ * Clear every radar cache entry (images, timelines, capabilities). Returns a
+ * Map of removed key → raw value so a failed refresh can restore them.
+ * The selected-overlay user preference is preserved.
+ */
 function clearRadarCaches() {
   const removed = new Map();
   try {
@@ -6576,23 +6719,2175 @@ function clearRadarCaches() {
       const key = localStorage.key(i);
       if (!key) continue;
       if (key === 'hasw_radar_overlay') continue; // user preference — keep
-      if (key.startsWith('hasw_radar_')) {
+      if (key.startsWith('hasw_radar')) {
         toRemove.push(key);
         removed.set(key, localStorage.getItem(key));
       }
     }
-    toRemove.forEach(k => localStorage.removeItem(k));
+    for (const key of toRemove) localStorage.removeItem(key);
   } catch { /* ignore */ }
   return removed;
 }
 
-// Make available globally
-window.fetchRadarImageForOverlay = fetchRadarImageForOverlay;
+// ===== EXPORTS =====
 window.fetchAvailableRadarLayers = fetchAvailableRadarLayers;
+window.fetchRadarTimeline = fetchRadarTimeline;
+window.fetchRadarImageForOverlay = fetchRadarImageForOverlay;
+window.getCachedRadarFrame = getCachedRadarFrame;
 window.clearRadarCaches = clearRadarCaches;
+window.getRadarOverlayCacheKey = getRadarOverlayCacheKey;
+window.buildRadarImageUrl = buildRadarImageUrl;
 window.RADAR_LAYERS = RADAR_LAYERS;
 window.RADAR_DEFAULT_OVERLAY = RADAR_DEFAULT_OVERLAY;
+window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
+</script>
+<script>
+// ===== RADAR MOTION ESTIMATION & IN-BETWEEN FRAME SYNTHESIS =====
+// Pure numerics, no DOM — deliberately testable from Node as well as browser.
+//
+// Radar frames arrive ~2 minutes apart. Showing them back to back is a
+// slideshow; cross-fading them is a dissolve that ghosts. This module
+// estimates how the echo field moves and renders arbitrary intermediate
+// frames, so the animation travels instead of stepping:
+//
+//   1. intensity()      alpha-weighted reflectivity, box-downsampled to a
+//                       small solver grid. The expensive part, so it is done
+//                       once per frame and cached on it.
+//   2. estimateGlobal() one robust (u,v) for the whole frame — a scale-and-
+//                       translate fit, reweighted so pixels whose echo changed
+//                       for other reasons (cells growing/decaying) cannot drag
+//                       the answer. This is the signal that actually exists in
+//                       the data: at CONUS tile scale the true inter-frame
+//                       motion is only ~1-3 px, so a global fit is both the
+//                       accurate and the affordable choice.
+//   3. computeFlow()    Horn–Schunck dense flow for the *residual* motion
+//                       (after the global term is removed), which is what
+//                       catches rotation, shear and deformation. Optional:
+//                       the caller can skip it when the residual is noise.
+//   4. warpPair()       motion-compensated interpolation. Both frames are
+//                       sampled at the intermediate instant and blended, so
+//                       t=0 reproduces A exactly and t=1 reproduces B exactly.
+//
+// Units: flow vectors are stored in *solver grid cells*. warpPair() converts
+// them to output pixels, so callers never have to reason about resolutions.
 
+(function (global) {
+  'use strict';
+
+  const DEFAULTS = {
+    grid: 128,            // solver resolution (square)
+    iterations: 32,       // Horn–Schunck sweeps
+    smoothingKappa: 0.05, // regulariser as a fraction of the mean gradient
+                          // energy — keeping it relative makes the solver
+                          // scale-invariant (see computeFlow)
+    maxDisplacement: 0.25, // clamp |flow| to a fraction of the grid
+  };
+
+  const GLOBAL_DEFAULTS = {
+    refits: 3,   // IRLS passes (1 unweighted + 2 robust)
+    huber: 1.35, // robust scale multiplier, mean-absolute-residual based
+  };
+
+  // ----- intensity -------------------------------------------------------
+  /**
+   * Box-downsample RGBA into a normalised "how much echo is here" field.
+   * Alpha-weighted luminance, area-normalised so that sparse echo is not
+   * amplified into noise-driven flow.
+   */
+  function intensity(data, w, h, grid) {
+    const gw = Math.max(2, Math.min(grid, w));
+    const gh = Math.max(2, Math.min(grid, h));
+    const out = new Float32Array(gw * gh);
+    const stepX = w / gw;
+    const stepY = h / gh;
+
+    for (let gy = 0; gy < gh; gy++) {
+      const y0 = Math.floor(gy * stepY);
+      const y1 = Math.min(h, Math.max(y0 + 1, Math.floor((gy + 1) * stepY)));
+      for (let gx = 0; gx < gw; gx++) {
+        const x0 = Math.floor(gx * stepX);
+        const x1 = Math.min(w, Math.max(x0 + 1, Math.floor((gx + 1) * stepX)));
+        let sum = 0;
+        for (let y = y0; y < y1; y++) {
+          const row = y * w;
+          for (let x = x0; x < x1; x++) {
+            const i = (row + x) * 4;
+            const a = data[i + 3];
+            if (a === 0) continue;
+            sum += (a / 255) * (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+          }
+        }
+        out[gy * gw + gx] = sum / ((x1 - x0) * (y1 - y0));
+      }
+    }
+    return { gw, gh, data: out };
+  }
+
+  // ----- shared gradient pass --------------------------------------------
+  // Central differences on the mean of the two frames, with clamped borders.
+  function gradients(intensityA, intensityB) {
+    const gw = intensityA.gw;
+    const gh = intensityA.gh;
+    const n = gw * gh;
+    const it = new Float32Array(n);
+    const ix = new Float32Array(n);
+    const iy = new Float32Array(n);
+    const avg = new Float32Array(n);
+
+    for (let i = 0; i < n; i++) {
+      it[i] = intensityB.data[i] - intensityA.data[i];
+      avg[i] = 0.5 * (intensityA.data[i] + intensityB.data[i]);
+    }
+    for (let y = 0; y < gh; y++) {
+      const yUp = y > 0 ? y - 1 : y;
+      const yDn = y < gh - 1 ? y + 1 : y;
+      const rowAbove = yUp * gw;
+      const row = y * gw;
+      const rowBelow = yDn * gw;
+      for (let x = 0; x < gw; x++) {
+        const xL = x > 0 ? x - 1 : x;
+        const xR = x < gw - 1 ? x + 1 : x;
+        const dx = (xR - xL) || 1;
+        const dy = ((rowBelow - rowAbove) / gw) || 1;
+        const i = row + x;
+        ix[i] = (avg[row + xR] - avg[row + xL]) / dx;
+        iy[i] = (avg[rowBelow + x] - avg[rowAbove + x]) / dy;
+      }
+    }
+    return { gw, gh, n, it, ix, iy };
+  }
+
+  // ----- global motion ----------------------------------------------------
+  /**
+   * Single displacement (in grid cells) explaining the whole frame, solved
+   * from the brightness-change equation
+   *     Ix·u + Iy·v + It = 0
+   * aggregated over every pixel, then re-fitted with robust weights so that
+   * pixels whose echo changed for reasons other than motion (growth, decay,
+   * new cells) stop dominating. Returns `explained` — the fraction of the
+   * temporal change the translation accounts for — which the caller uses to
+   * decide whether there is real motion to animate at all.
+   */
+  function estimateGlobal(intensityA, intensityB, options) {
+    const opts = Object.assign({}, GLOBAL_DEFAULTS, options || {});
+    const { gw, gh, n, it, ix, iy } = gradients(intensityA, intensityB);
+
+    function solve(weights) {
+      let a = 0, b = 0, c = 0, d = 0, e = 0;
+      for (let i = 0; i < n; i++) {
+        const gx = ix[i], gy = iy[i];
+        if (gx === 0 && gy === 0) continue;
+        const w = weights[i];
+        if (w <= 0) continue;
+        a += w * gx * gx;
+        b += w * gx * gy;
+        c += w * gy * gy;
+        d += -w * gx * it[i];
+        e += -w * gy * it[i];
+      }
+      // Tiny ridge keeps a degenerate (textureless) frame from dividing by 0.
+      const ridge = 1e-6 * (a + c);
+      a += ridge;
+      c += ridge;
+      const det = a * c - b * b;
+      if (Math.abs(det) < 1e-18) return null;
+      const u = (c * d - b * e) / det;
+      const v = (a * e - b * d) / det;
+      return { u, v };
+    }
+
+    const uniform = new Float32Array(n).fill(1);
+    let sol = solve(uniform);
+    if (!sol) return { u: 0, v: 0, explained: 0, gw, gh };
+
+    // Robust scale from the residuals of the plain fit, then re-fit.
+    const weights = new Float32Array(n);
+    let absSum = 0;
+    for (let i = 0; i < n; i++) {
+      const r = ix[i] * sol.u + iy[i] * sol.v + it[i];
+      weights[i] = Math.abs(r);
+      absSum += Math.abs(r);
+    }
+    const scale = Math.max(absSum / n * opts.huber, 1e-9);
+
+    let explained = 0;
+    for (let refit = 0; refit < opts.refits; refit++) {
+      for (let i = 0; i < n; i++) {
+        const r = weights[i] / scale;
+        weights[i] = 1 / (1 + r); // smooth redescending weight
+      }
+      const next = solve(weights);
+      if (!next) break;
+      sol = next;
+    }
+
+    // How much of the temporal change does this translation explain?
+    let num = 0, den = 0;
+    for (let i = 0; i < n; i++) {
+      const r = ix[i] * sol.u + iy[i] * sol.v + it[i];
+      num += weights[i] * r * r;
+      den += weights[i] * it[i] * it[i];
+    }
+    explained = den > 1e-12 ? Math.max(0, 1 - num / den) : 0;
+
+    return { u: sol.u, v: sol.v, explained, gw, gh };
+  }
+
+  // ----- dense flow -------------------------------------------------------
+  /**
+   * Horn–Schunck dense flow. When `globalShift` ({u,v} in grid cells) is
+   * given, that motion is removed from the brightness-change term first, so
+   * the solver only has to explain what is left — much better conditioned,
+   * because the global drift is the part HS least likes to represent.
+   */
+  function computeFlow(intensityA, intensityB, options) {
+    const opts = Object.assign({}, DEFAULTS, options || {});
+    const { gw, gh, n, it, ix, iy } = gradients(intensityA, intensityB);
+    const shiftU = opts.globalShift ? opts.globalShift.u : 0;
+    const shiftV = opts.globalShift ? opts.globalShift.v : 0;
+
+    let u = new Float32Array(n);
+    let v = new Float32Array(n);
+
+    // Horn–Schunck trades data fidelity for smoothness:
+    //   u = u_avg - Ix*(Ix*u_avg + Iy*v_avg + It) / (alpha^2 + Ix^2 + Iy^2)
+    // Scaling the whole image by s scales the data term by s^2, so a fixed
+    // alpha would either crush the flow to zero (small gradients, e.g. a
+    // blurry low-contrast field) or let noise run wild (sharp gradients).
+    // Deriving alpha from the mean gradient energy makes it scale-invariant.
+    let gradEnergy = 0;
+    for (let i = 0; i < n; i++) gradEnergy += ix[i] * ix[i] + iy[i] * iy[i];
+    gradEnergy /= n;
+    if (gradEnergy <= 1e-12) {
+      return { gw, gh, u, v, energy: 0 }; // featureless field: nothing to track
+    }
+    const alpha2 = opts.smoothingKappa * gradEnergy;
+    const maxDisp = opts.maxDisplacement * Math.max(gw, gh);
+
+    // Gauss–Seidel (in-place) converges about twice as fast per sweep as the
+    // Jacobi form, which matters because the global smoothness term makes HS
+    // converge slowly.
+    for (let iter = 0; iter < opts.iterations; iter++) {
+      for (let y = 0; y < gh; y++) {
+        const yUp = y > 0 ? y - 1 : y;
+        const yDn = y < gh - 1 ? y + 1 : y;
+        const rowUp = yUp * gw;
+        const row = y * gw;
+        const rowDn = yDn * gw;
+
+        for (let x = 0; x < gw; x++) {
+          const xL = x > 0 ? x - 1 : x;
+          const xR = x < gw - 1 ? x + 1 : x;
+          const i = row + x;
+
+          const uAvg = (u[rowUp + x] + u[rowDn + x] + u[row + xL] + u[row + xR]) * 0.25;
+          const vAvg = (v[rowUp + x] + v[rowDn + x] + v[row + xL] + v[row + xR]) * 0.25;
+
+          const den = alpha2 + ix[i] * ix[i] + iy[i] * iy[i];
+          const ip = ix[i] * uAvg + iy[i] * vAvg + it[i] - (ix[i] * shiftU + iy[i] * shiftV);
+          u[i] = uAvg - (ix[i] * ip) / den;
+          v[i] = vAvg - (iy[i] * ip) / den;
+        }
+      }
+    }
+
+    // Clamp runaway vectors (undefined regions can drift).
+    let energySum = 0;
+    for (let i = 0; i < n; i++) {
+      const mag = Math.sqrt(u[i] * u[i] + v[i] * v[i]);
+      if (mag > maxDisp) {
+        const k = maxDisp / mag;
+        u[i] *= k;
+        v[i] *= k;
+        energySum += maxDisp;
+      } else {
+        energySum += mag;
+      }
+    }
+
+    return { gw, gh, u, v, energy: energySum / n };
+  }
+
+  /** Sum of a uniform global offset and a dense field, for warpPair(). */
+  function addFlow(global, dense) {
+    if (!global || (global.u === 0 && global.v === 0)) return dense;
+    const u = new Float32Array(dense.u.length);
+    const v = new Float32Array(dense.v.length);
+    for (let i = 0; i < u.length; i++) {
+      u[i] = dense.u[i] + global.u;
+      v[i] = dense.v[i] + global.v;
+    }
+    return { gw: dense.gw, gh: dense.gh, u, v, energy: dense.energy };
+  }
+
+  /**
+   * Box-blur a flow field in grid space (in place).
+   *
+   * Flow solved from a 2-minute radar pair is noisy at the cell level — the
+   * residual is dominated by reflectivity evolution, not advection. One pass of
+   * a small box removes the single-cell speckle that would otherwise read as
+   * shimmering during the warp, while leaving the genuinely smooth wind field
+   * untouched (a box blur is a no-op on a constant field).
+   */
+  function blurFlow(flow, radius) {
+    const r = Math.max(0, Math.min(3, radius | 0));
+    if (r === 0) return flow;
+
+    const { gw, gh } = flow;
+    const n = gw * gh;
+    const su = new Float32Array(n);
+    const sv = new Float32Array(n);
+
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        let accU = 0, accV = 0, c = 0;
+        for (let dy = -r; dy <= r; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= gh) continue;
+          for (let dx = -r; dx <= r; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= gw) continue;
+            const i = yy * gw + xx;
+            accU += flow.u[i];
+            accV += flow.v[i];
+            c++;
+          }
+        }
+        const j = y * gw + x;
+        su[j] = accU / c;
+        sv[j] = accV / c;
+      }
+    }
+
+    flow.u.set(su);
+    flow.v.set(sv);
+    return flow;
+  }
+
+  // ----- warping ----------------------------------------------------------
+  function sampleBilinear(src, w, h, x, y, out) {
+    let fx = x - 0.5;
+    let fy = y - 0.5;
+    if (fx < 0) fx = 0;
+    if (fy < 0) fy = 0;
+    if (fx > w - 1) fx = w - 1;
+    if (fy > h - 1) fy = h - 1;
+
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const x1 = x0 + 1 < w ? x0 + 1 : x0;
+    const y1 = y0 + 1 < h ? y0 + 1 : y0;
+    const tx = fx - x0;
+    const ty = fy - y0;
+
+    const i00 = (y0 * w + x0) * 4;
+    const i10 = (y0 * w + x1) * 4;
+    const i01 = (y1 * w + x0) * 4;
+    const i11 = (y1 * w + x1) * 4;
+
+    const w00 = (1 - tx) * (1 - ty);
+    const w10 = tx * (1 - ty);
+    const w01 = (1 - tx) * ty;
+    const w11 = tx * ty;
+
+    out[0] = src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11;
+    out[1] = src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11;
+    out[2] = src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11;
+    out[3] = src[i00 + 3] * w00 + src[i10 + 3] * w10 + src[i01 + 3] * w01 + src[i11 + 3] * w11;
+  }
+
+  const _sA = [0, 0, 0, 0];
+  const _sB = [0, 0, 0, 0];
+
+  /**
+   * Render the frame at `t` ∈ [0,1] between a and b.
+   *
+   * Both sources are sampled at the intermediate instant, which is what keeps
+   * the blend from ghosting:
+   *   A sampled at p - t·flow        (advanced toward its future position)
+   *   B sampled at p + (1-t)·flow    (pulled back from its past position)
+   * Because B(q) ≈ A(q - flow(q)), both samples describe the same echo from
+   * the same instant; t=0 returns A and t=1 returns B exactly.
+   *
+   * Compositing happens in premultiplied space and is un-premultiplied on the
+   * way out, because canvas ImageData expects straight (non-premultiplied)
+   * alpha.
+   */
+  function warpPair(out, outW, outH, a, b, flow, t) {
+    const sx = outW / flow.gw;
+    const sy = outH / flow.gh;
+    const gw1 = flow.gw - 1;
+    const gh1 = flow.gh - 1;
+    const wa = 1 - t;
+    const wb = t;
+    const back = 1 - t; // how far B is pulled back toward A
+
+    for (let y = 0; y < outH; y++) {
+      const fy = (y / Math.max(1, outH - 1)) * gh1;
+      const y0 = Math.floor(fy);
+      const y1 = y0 + 1 < flow.gh ? y0 + 1 : y0;
+      const ty = fy - y0;
+
+      for (let x = 0; x < outW; x++) {
+        const fx = (x / Math.max(1, outW - 1)) * gw1;
+        const x0 = Math.floor(fx);
+        const x1 = x0 + 1 < flow.gw ? x0 + 1 : x0;
+        const tx = fx - x0;
+
+        const u = (flow.u[y0 * flow.gw + x0] * (1 - tx) + flow.u[y0 * flow.gw + x1] * tx) * (1 - ty)
+                + (flow.u[y1 * flow.gw + x0] * (1 - tx) + flow.u[y1 * flow.gw + x1] * tx) * ty;
+        const v = (flow.v[y0 * flow.gw + x0] * (1 - tx) + flow.v[y0 * flow.gw + x1] * tx) * (1 - ty)
+                + (flow.v[y1 * flow.gw + x0] * (1 - tx) + flow.v[y1 * flow.gw + x1] * tx) * ty;
+
+        const dx = u * sx;
+        const dy = v * sy;
+
+        sampleBilinear(a, outW, outH, x + 0.5 - t * dx, y + 0.5 - t * dy, _sA);
+        sampleBilinear(b, outW, outH, x + 0.5 + back * dx, y + 0.5 + back * dy, _sB);
+
+        const aA = _sA[3] / 255;
+        const aB = _sB[3] / 255;
+        const alpha = aA * wa + aB * wb;
+
+        const i = (y * outW + x) * 4;
+        if (alpha <= 0.004) {
+          out[i] = 0; out[i + 1] = 0; out[i + 2] = 0; out[i + 3] = 0;
+          continue;
+        }
+        const inv = 1 / alpha;
+        out[i] = (_sA[0] * aA * wa + _sB[0] * aB * wb) * inv;
+        out[i + 1] = (_sA[1] * aA * wa + _sB[1] * aB * wb) * inv;
+        out[i + 2] = (_sA[2] * aA * wa + _sB[2] * aB * wb) * inv;
+        out[i + 3] = alpha * 255;
+      }
+    }
+  }
+
+  const RadarMotion = {
+    DEFAULTS,
+    intensity,
+    gradients,
+    estimateGlobal,
+    computeFlow,
+    addFlow,
+    blurFlow,
+    warpPair,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = RadarMotion;
+  global.RadarMotion = RadarMotion;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+// ===== RADAR IMAGE PROCESSING =====
+//
+// WMS tiles come back as 512×512 palettised PNGs with hard, blocky edges:
+// each reflectivity bin is a flat colour region, and the "pixels" are visible
+// wherever two bins meet. Stretching those to a fullscreen background makes
+// the stair-stepping obvious.
+//
+// The fix is a joint (range-and-space) bilateral filter, which averages a
+// pixel with neighbours *only if their colour is close enough*, so it removes
+// the blocky quantisation and sensor speckle while preserving the edges that
+// actually mean something (a rain core's boundary stays sharp).
+//
+// Order matters, and it is the reason this module runs before motion
+// estimation: the speckle that a bilateral filter removes is exactly the noise
+// that would otherwise corrupt the optical-flow solver. Smooth first, then
+// measure motion on the smoothed field.
+//
+// Everything numerical here is DOM-free and exported for the Node harnesses in
+// .tmp-radar/; only createFrame() touches the page.
+
+(function (global) {
+  'use strict';
+
+  // Bilateral defaults, tuned against real CONUS tiles (see .tmp-radar).
+  // Chosen from a sweep of window size × range σ: this pair cuts high-frequency
+  // energy by ~75% while keeping ~85% of the original edge structure, which is
+  // the balance that reads as "smooth" once the tile is upscaled to full screen.
+  const DEFAULTS = {
+    sigmaSpatial: 0.9,  // px — how sharply the window favours the centre pixel
+    sigmaRange: 110,    // colour distance (0-255 units) — wide enough to bridge
+                        // quantisation steps, narrow enough to hold real edges
+    radius: 2,          // filter half-width (2 ⇒ 5×5)
+    passes: 2,          // two gentle passes beat one strong one at this size
+  };
+
+  // Fully-opaque fallback: key out the WMS background so the layer stays
+  // transparent. Only used when a response arrives without real alpha
+  // (TRANSPARENT=TRUE is requested, but a proxy or CDN can strip it).
+  const WHITE_KEY = { lo: 232, hi: 250, chroma: 16 };
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  // ----- background keying -----------------------------------------------
+  /**
+   * Soft-key near-white pixels to transparent and un-blend their colour, so
+   * the tile can sit over any map. Pixels that are white *and* desaturated
+   * are background; anything with real chroma is kept, which is what stops
+   * pale-but-genuine echo from being punched out (the old implementation
+   * hard-keyed on exact white and ate light rain).
+   */
+  function keyWhiteBackground(data) {
+    let hasAlpha = false;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] < 255) { hasAlpha = true; break; }
+    }
+    if (hasAlpha) return false;
+
+    const { lo, hi, chroma } = WHITE_KEY;
+    const span = hi - lo;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      if (mx - mn > chroma) continue;           // colourful ⇒ keep opaque
+      if (mn >= hi) {                            // pure background
+        data[i] = data[i + 1] = data[i + 2] = 0;
+        data[i + 3] = 0;
+        continue;
+      }
+      if (mn <= lo) continue;                    // solid echo ⇒ keep
+      // Partially keyed: estimate coverage from whiteness and un-premultiply.
+      const a = (hi - mn) / span;
+      const inv = 1 / a;
+      data[i] = clamp((r - (1 - a) * 255) * inv, 0, 255);
+      data[i + 1] = clamp((g - (1 - a) * 255) * inv, 0, 255);
+      data[i + 2] = clamp((b - (1 - a) * 255) * inv, 0, 255);
+      data[i + 3] = a * 255;
+    }
+    return true;
+  }
+
+  // ----- joint bilateral smoothing ---------------------------------------
+  /**
+   * Edge-preserving despeckle. Weights combine a spatial Gaussian with a
+   * range weight on colour distance; the rational falloff (1/(1+d²/σ²))
+   * avoids Math.exp in the inner loop, which is where the time goes.
+   */
+  function smoothRGBA(data, w, h, options) {
+    const opts = Object.assign({}, DEFAULTS, options || {});
+    const radius = Math.max(0, Math.min(3, opts.radius | 0));
+    if (radius === 0 || opts.passes <= 0) return data;
+
+    const size = 2 * radius + 1;
+    const spatial = new Float32Array(size * size);
+    const sig2 = 2 * opts.sigmaSpatial * opts.sigmaSpatial;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        spatial[(dy + radius) * size + (dx + radius)] = Math.exp(-(dx * dx + dy * dy) / sig2);
+      }
+    }
+
+    // Rational range falloff: 1/(1 + d²/(2σ²)), folded to avoid a division.
+    const rangeScale = 1 / (2 * opts.sigmaRange * opts.sigmaRange);
+    const passes = Math.max(1, opts.passes | 0);
+
+    let current = data;
+    for (let pass = 0; pass < passes; pass++) {
+      const next = new Uint8ClampedArray(data.length);
+      for (let y = 0; y < h; y++) {
+        const y0 = clamp(y - radius, 0, h - 1);
+        const y1 = clamp(y + radius, 0, h - 1);
+        for (let x = 0; x < w; x++) {
+          const x0 = clamp(x - radius, 0, w - 1);
+          const x1 = clamp(x + radius, 0, w - 1);
+
+          const ci = (y * w + x) * 4;
+          const cr = current[ci], cg = current[ci + 1], cb = current[ci + 2], ca = current[ci + 3];
+
+          let r = 0, g = 0, b = 0, a = 0, wsum = 0;
+          for (let yy = y0; yy <= y1; yy++) {
+            const rowBase = yy * w;
+            for (let xx = x0; xx <= x1; xx++) {
+              const i = (rowBase + xx) * 4;
+              const dr = current[i] - cr;
+              const dg = current[i + 1] - cg;
+              const db = current[i + 2] - cb;
+              const da = current[i + 3] - ca;
+              const d2 = dr * dr + dg * dg + db * db + da * da;
+              // y0/x0 already include the radius offset, so the tap index is
+              // just the neighbour's distance from the window origin.
+              const gw = spatial[(yy - y0) * size + (xx - x0)]
+                       / (1 + d2 * rangeScale);
+              r += current[i] * gw;
+              g += current[i + 1] * gw;
+              b += current[i + 2] * gw;
+              a += current[i + 3] * gw;
+              wsum += gw;
+            }
+          }
+
+          const di = (y * w + x) * 4;
+          if (wsum > 1e-6) {
+            const inv = 1 / wsum;
+            next[di] = r * inv;
+            next[di + 1] = g * inv;
+            next[di + 2] = b * inv;
+            next[di + 3] = a * inv;
+          } else {
+            next[di] = cr; next[di + 1] = cg; next[di + 2] = cb; next[di + 3] = ca;
+          }
+        }
+      }
+      current = next;
+    }
+    return current;
+  }
+
+  /** Key + smooth in one go. Returns a new buffer; the input is untouched. */
+  function processPixels(data, w, h, options) {
+    const out = new Uint8ClampedArray(data);
+    keyWhiteBackground(out);
+    const smoothed = smoothRGBA(out, w, h, options);
+    // smoothRGBA may hand back the original array when passes === 0.
+    return smoothed === out ? out : smoothed;
+  }
+
+  // ----- DOM side ---------------------------------------------------------
+  function loadImage(source) {
+    return new Promise((resolve, reject) => {
+      if (typeof source === 'string') {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('radar image failed to decode'));
+        img.src = source;
+        return;
+      }
+      if (source && typeof source.width === 'number' && source.naturalWidth !== undefined) {
+        resolve(source);
+        return;
+      }
+      reject(new Error('unsupported radar image source'));
+    });
+  }
+
+  /**
+   * Decode → key → smooth, returning the processed ImageData. The caller owns
+   * painting it (the player puts it straight onto its canvas and keeps the
+   * pixels for warping, so a second canvas here would only cost memory).
+   */
+  async function createFrame(source, options) {
+    const img = await loadImage(source);
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) throw new Error('radar image has no dimensions');
+
+    const scratch = document.createElement('canvas');
+    scratch.width = w;
+    scratch.height = h;
+    const sctx = scratch.getContext('2d', { willReadFrequently: true });
+    sctx.drawImage(img, 0, 0);
+
+    const imageData = sctx.getImageData(0, 0, w, h);
+    imageData.data.set(processPixels(imageData.data, w, h, options));
+    return { imageData, width: w, height: h };
+  }
+
+  const RadarImage = {
+    DEFAULTS,
+    WHITE_KEY,
+    keyWhiteBackground,
+    smoothRGBA,
+    processPixels,
+    createFrame,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = RadarImage;
+  global.RadarImage = RadarImage;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+// ===== RADAR ANIMATION PLAYER =====
+//
+// Everything between "a radar frame exists at the WMS" and "pixels move on the
+// page". It owns:
+//
+//   * a poll loop that reads the layer's `time` dimension and pulls only frames
+//     that are actually new (the source refreshes every ~2 minutes; asking more
+//     often just re-downloads the same image),
+//   * a small ring buffer of decoded frames, despeckled once on arrival by
+//     RadarImage so that motion estimation sees smooth reflectivity instead of
+//     quantisation noise,
+//   * dense optical flow between consecutive frames (RadarMotion), solved off
+//     the animation path,
+//   * a render loop that walks a playhead across that ring buffer and draws
+//     motion-compensated in-between frames, so the radar drifts rather than
+//     snapping, at a frame rate well above the 5 fps floor.
+//
+// Cost model, because it matters: smoothing (~60 ms) and flow solving (~20 ms)
+// happen once per new frame, off the render path. The per-render cost is a
+// single warp + putImageData, which is what the frame budget is sized against.
+
+(function (global) {
+  'use strict';
+
+  // ----- tuning -------------------------------------------------------------
+  const MAX_FRAMES = 6;         // ring depth: ~12 minutes of radar history
+  const BOOTSTRAP_FRAMES = 4;   // frames pulled on a cold start (keeps first paint fast)
+  const DWELL_MS = 2400;        // wall time the loop spends on one source frame
+  const TARGET_FPS = 15;        // render budget; adapts down if warping gets expensive
+  const MIN_FPS = 5;            // hard floor — never animate slower than this
+  const FLOW_GRID = 128;
+  const FLOW_ITERATIONS = 64;
+  const FLOW_KAPPA = 0.2;       // Horn–Schunck smoothness (tuned on real pairs)
+  const FLOW_BLUR = 1;          // post-solve box blur, in grid cells
+  const FLOW_MAX_CELLS = 12;    // sanity bound: beyond this the estimate is noise
+  const FLOW_MAX_CELLS_PER_SOURCE = 1.6; // adjacent frames more than this apart get no flow
+  const FLOW_CACHE_MAX = 48;
+
+  // Uniform zero displacement. Used when a pair has no usable flow — most
+  // importantly the loop wrap-around, where the two ends of the ring are hours
+  // of content apart and warping between them would be meaningless.
+  const ZERO_FLOW = { gw: 1, gh: 1, u: new Float32Array([0]), v: new Float32Array([0]) };
+
+  // ----- state --------------------------------------------------------------
+  let host = null;
+  let canvas = null;
+  let ctx = null;
+  let buffer = null;          // reusable ImageData render target
+  let frames = [];            // ascending by time: { time, ms, imageData, data, w, h, intensity }
+  const flowCache = new Map();
+
+  let layer = null;
+  let lat = null;
+  let lon = null;
+  let running = false;
+  let paused = false;
+  let reducedMotion = false;
+  let playhead = 0;           // float, in source-frame units, measured from frames[0]
+  let lastTick = 0;
+  let rafId = 0;
+  let pollTimer = 0;
+  let flowJob = 0;
+  let generation = 0;         // bump to abandon in-flight work
+  let latestSeen = null;      // newest `time` we have already acted on
+  let targetFps = TARGET_FPS;
+  let renderCost = 0;         // EMA of the last render's cost, ms
+
+  // ----- canvas -------------------------------------------------------------
+  function ensureCanvas() {
+    if (!host) host = document.getElementById('radar-background');
+    if (!host) return false;
+    if (canvas && canvas.isConnected) return true;
+
+    canvas = document.createElement('canvas');
+    canvas.className = 'radar-canvas';
+    canvas.width = 512;
+    canvas.height = 512;
+    ctx = canvas.getContext('2d');
+    host.appendChild(canvas);
+    return true;
+  }
+
+  function resizeTarget(w, h) {
+    if (canvas.width === w && canvas.height === h && buffer) return;
+    canvas.width = w;
+    canvas.height = h;
+    buffer = ctx.createImageData(w, h);
+  }
+
+  // ----- frame intake -------------------------------------------------------
+  function frameTimeMs(iso) {
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : NaN;
+  }
+
+  function addFrame(time, imageData) {
+    const ms = frameTimeMs(time);
+    const entry = {
+      time,
+      ms,
+      imageData,
+      data: imageData.data,
+      w: imageData.width,
+      h: imageData.height,
+      intensity: null,
+    };
+
+    const existing = frames.findIndex(f => f.time === time);
+    if (existing >= 0) {
+      frames[existing] = entry;
+    } else {
+      let at = frames.length;
+      while (at > 0 && frames[at - 1].time > time) at--;
+      frames.splice(at, 0, entry);
+      // Trimming the tail shifts every index down by one; keep the playhead on
+      // the same content so a new frame never makes the picture jump.
+      while (frames.length > MAX_FRAMES) {
+        frames.shift();
+        playhead = Math.max(0, playhead - 1);
+      }
+    }
+
+    resizeTarget(entry.w, entry.h);
+    scheduleFlowSolve();
+  }
+
+  async function fetchFrame(time) {
+    const gen = generation;
+    try {
+      const res = await window.fetchRadarImageForOverlay(lat, lon, layer, time);
+      if (!res || !res.dataUrl) return false;
+      if (gen !== generation || !running) return false;
+
+      const frame = await global.RadarImage.createFrame(res.dataUrl);
+      if (gen !== generation || !running) return false;
+
+      addFrame(time, frame.imageData);
+      return true;
+    } catch (e) {
+      console.warn('[Radar] frame failed:', time, e);
+      return false;
+    }
+  }
+
+  // ----- polling -----------------------------------------------------------
+  function schedulePoll(delay) {
+    if (pollTimer) clearTimeout(pollTimer);
+    const wait = (delay == null)
+      ? RADAR_SOURCE_INTERVAL_MS + Math.random() * RADAR_POLL_JITTER_MS
+      : delay;
+    pollTimer = setTimeout(poll, wait);
+  }
+
+  async function poll() {
+    pollTimer = 0;
+    if (!running) return;
+    const gen = generation;
+
+    try {
+      const timeline = await global.fetchRadarTimeline(layer);
+      if (gen !== generation || !running) return;
+
+      if (timeline && timeline.latest && timeline.latest !== latestSeen) {
+        latestSeen = timeline.latest;
+        await ingest(timeline, gen);
+      }
+    } catch (e) {
+      console.warn('[Radar] timeline poll failed:', e);
+    }
+
+    if (gen === generation && running) schedulePoll();
+  }
+
+  /**
+   * Pull whatever the retained window offers that we do not already hold,
+   * newest first so the animation has material as early as possible. A cold
+   * start deliberately takes fewer frames than the ring holds: the rest arrive
+   * as the source publishes them, which keeps first paint cheap.
+   */
+  async function ingest(timeline, gen) {
+    const times = Array.isArray(timeline.times) ? timeline.times.filter(Boolean) : [];
+    if (!times.length) return;
+
+    const held = new Set(frames.map(f => f.time));
+    const missing = times.slice().reverse().filter(t => !held.has(t));
+    const limit = frames.length === 0 ? BOOTSTRAP_FRAMES : missing.length;
+
+    for (const time of missing.slice(0, limit)) {
+      if (gen !== generation || !running) return;
+      await fetchFrame(time);
+    }
+  }
+
+  // ----- motion ------------------------------------------------------------
+  function flowKey(a, b) { return `${a.time}>${b.time}`; }
+
+  function scheduleFlowSolve() {
+    if (flowJob) return;
+    const run = () => { flowJob = 0; solveFlows(); };
+    if (typeof global.requestIdleCallback === 'function') {
+      flowJob = global.requestIdleCallback(run, { timeout: 500 });
+    } else {
+      flowJob = setTimeout(run, 0);
+    }
+  }
+
+  function solveFlows() {
+    if (!running) return;
+    for (let i = 0; i + 1 < frames.length; i++) {
+      const a = frames[i];
+      const b = frames[i + 1];
+      const key = flowKey(a, b);
+      if (flowCache.has(key)) continue;
+
+      // Only neighbours in *time* get a motion estimate. The pair straddling
+      // the loop wrap (newest → oldest) is half an hour apart and cross-fades.
+      if (!Number.isFinite(a.ms) || !Number.isFinite(b.ms)) continue;
+      const gap = Math.abs(b.ms - a.ms);
+      if (gap > RADAR_SOURCE_INTERVAL_MS * FLOW_MAX_CELLS_PER_SOURCE) continue;
+
+      if (!a.intensity) a.intensity = global.RadarMotion.intensity(a.data, a.w, a.h, FLOW_GRID);
+      if (!b.intensity) b.intensity = global.RadarMotion.intensity(b.data, b.w, b.h, FLOW_GRID);
+
+      try {
+        const flow = global.RadarMotion.computeFlow(a.intensity, b.intensity, {
+          grid: FLOW_GRID,
+          iterations: FLOW_ITERATIONS,
+          smoothingKappa: FLOW_KAPPA,
+          maxDisplacement: 0.1,
+        });
+        global.RadarMotion.blurFlow(flow, FLOW_BLUR);
+
+        // A huge mean displacement means the solver latched onto noise (or the
+        // two frames are not what we think they are); cross-fade instead.
+        let sum = 0;
+        for (let i2 = 0; i2 < flow.u.length; i2++) sum += Math.hypot(flow.u[i2], flow.v[i2]);
+        if (sum / flow.u.length > FLOW_MAX_CELLS) continue;
+
+        flowCache.set(key, flow);
+        if (flowCache.size > FLOW_CACHE_MAX) {
+          const oldest = flowCache.keys().next().value;
+          flowCache.delete(oldest);
+        }
+      } catch (e) {
+        console.warn('[Radar] flow solve failed:', e);
+      }
+    }
+  }
+
+  // ----- render ------------------------------------------------------------
+  function tick(now) {
+    rafId = requestAnimationFrame(tick);
+    if (!running) return;
+
+    if (paused || reducedMotion) { lastTick = now; return; }
+    if (!lastTick) { lastTick = now; return; }
+
+    const dt = now - lastTick;
+    const budget = 1000 / targetFps;
+    if (dt < budget - 1) return; // not time to draw yet; keep accumulating
+
+    lastTick = now;
+    const count = frames.length;
+    if (count > 1) {
+      playhead += dt / DWELL_MS;
+      while (playhead >= count) playhead -= count;
+    }
+    render();
+    adaptFps();
+  }
+
+  function render() {
+    if (!ctx || !buffer) return;
+    const count = frames.length;
+
+    if (count === 0) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+
+    // Reduced motion, or a single frame in the ring: nothing to interpolate.
+    if (count === 1 || reducedMotion) {
+      ctx.putImageData(frames[count - 1].imageData, 0, 0);
+      return;
+    }
+
+    const whole = Math.floor(playhead);
+    const frac = playhead - whole;
+    const a = frames[whole % count];
+    const b = frames[(whole + 1) % count];
+    const flow = flowCache.get(flowKey(a, b)) || ZERO_FLOW;
+
+    const started = performance.now();
+    global.RadarMotion.warpPair(buffer.data, a.w, a.h, a.data, b.data, flow, frac);
+    ctx.putImageData(buffer, 0, 0);
+    renderCost = renderCost * 0.8 + (performance.now() - started) * 0.2;
+  }
+
+  /** Keep the animation inside its budget: drop frames before we drop smoothness. */
+  function adaptFps() {
+    if (renderCost > 34 && targetFps > MIN_FPS) {
+      targetFps = Math.max(MIN_FPS, targetFps / 2);
+      renderCost = 0;
+    } else if (renderCost > 0 && renderCost < 9 && targetFps < 30) {
+      targetFps = Math.min(30, targetFps * 1.25);
+    }
+  }
+
+  function ensureLoop() {
+    if (rafId) return;
+    lastTick = 0;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  // ----- lifecycle ---------------------------------------------------------
+  function start(options) {
+    const nextLayer = options && options.layer;
+    const nextLat = options && options.lat;
+    const nextLon = options && options.lon;
+    if (!nextLayer || nextLat == null || nextLon == null) { stop(); return; }
+    if (!ensureCanvas()) return;
+
+    const changed = !running
+      || layer !== nextLayer
+      || Math.abs(nextLat - lat) > 1e-6
+      || Math.abs(nextLon - lon) > 1e-6;
+
+    layer = nextLayer;
+    lat = nextLat;
+    lon = nextLon;
+
+    if (changed) {
+      generation++;
+      frames = [];
+      flowCache.clear();
+      playhead = 0;
+      latestSeen = null;
+      targetFps = TARGET_FPS;
+      renderCost = 0;
+    }
+
+    running = true;
+    paused = document.hidden;
+    ensureLoop();
+    // Poll now only when we have nothing to show or have never seen a timeline;
+    // otherwise the scheduled poll owns the cadence (run() fires far more often
+    // than the source refreshes, and re-polling would just burn requests).
+    if (frames.length === 0 || latestSeen === null) schedulePoll(0);
+  }
+
+  function stop() {
+    running = false;
+    generation++;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
+    if (flowJob) {
+      if (typeof global.cancelIdleCallback === 'function') global.cancelIdleCallback(flowJob);
+      else clearTimeout(flowJob);
+      flowJob = 0;
+    }
+    frames = [];
+    flowCache.clear();
+    playhead = 0;
+    latestSeen = null;
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  /** Drop everything and start over (used when the user forces a refresh). */
+  function reset() {
+    generation++;
+    frames = [];
+    flowCache.clear();
+    playhead = 0;
+    latestSeen = null;
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (running) schedulePoll(0);
+  }
+
+  // ----- environment -------------------------------------------------------
+  if (typeof global.matchMedia === 'function') {
+    const mq = global.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotion = mq.matches;
+    if (mq.addEventListener) {
+      mq.addEventListener('change', e => { reducedMotion = e.matches; });
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+    lastTick = 0; // rebase: a hidden tab must not fast-forward the loop
+  });
+
+  const RadarPlayer = {
+    start,
+    stop,
+    reset,
+    status() {
+      return {
+        running,
+        layer,
+        frames: frames.length,
+        playhead: Number(playhead.toFixed(3)),
+        targetFps,
+        renderCostMs: Number(renderCost.toFixed(1)),
+        latest: frames.length ? frames[frames.length - 1].time : null,
+      };
+    },
+  };
+
+  global.RadarPlayer = RadarPlayer;
+  if (typeof module !== 'undefined' && module.exports) module.exports = RadarPlayer;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+// ===== RADAR MOTION ESTIMATION & IN-BETWEEN FRAME SYNTHESIS =====
+// Pure numerics, no DOM — deliberately testable from Node as well as browser.
+//
+// Radar frames arrive ~2 minutes apart. Showing them back to back is a
+// slideshow; cross-fading them is a dissolve that ghosts. This module
+// estimates how the echo field moves and renders arbitrary intermediate
+// frames, so the animation travels instead of stepping:
+//
+//   1. intensity()      alpha-weighted reflectivity, box-downsampled to a
+//                       small solver grid. The expensive part, so it is done
+//                       once per frame and cached on it.
+//   2. estimateGlobal() one robust (u,v) for the whole frame — a scale-and-
+//                       translate fit, reweighted so pixels whose echo changed
+//                       for other reasons (cells growing/decaying) cannot drag
+//                       the answer. This is the signal that actually exists in
+//                       the data: at CONUS tile scale the true inter-frame
+//                       motion is only ~1-3 px, so a global fit is both the
+//                       accurate and the affordable choice.
+//   3. computeFlow()    Horn–Schunck dense flow for the *residual* motion
+//                       (after the global term is removed), which is what
+//                       catches rotation, shear and deformation. Optional:
+//                       the caller can skip it when the residual is noise.
+//   4. warpPair()       motion-compensated interpolation. Both frames are
+//                       sampled at the intermediate instant and blended, so
+//                       t=0 reproduces A exactly and t=1 reproduces B exactly.
+//
+// Units: flow vectors are stored in *solver grid cells*. warpPair() converts
+// them to output pixels, so callers never have to reason about resolutions.
+
+(function (global) {
+  'use strict';
+
+  const DEFAULTS = {
+    grid: 128,            // solver resolution (square)
+    iterations: 32,       // Horn–Schunck sweeps
+    smoothingKappa: 0.05, // regulariser as a fraction of the mean gradient
+                          // energy — keeping it relative makes the solver
+                          // scale-invariant (see computeFlow)
+    maxDisplacement: 0.25, // clamp |flow| to a fraction of the grid
+  };
+
+  const GLOBAL_DEFAULTS = {
+    refits: 3,   // IRLS passes (1 unweighted + 2 robust)
+    huber: 1.35, // robust scale multiplier, mean-absolute-residual based
+  };
+
+  // ----- intensity -------------------------------------------------------
+  /**
+   * Box-downsample RGBA into a normalised "how much echo is here" field.
+   * Alpha-weighted luminance, area-normalised so that sparse echo is not
+   * amplified into noise-driven flow.
+   */
+  function intensity(data, w, h, grid) {
+    const gw = Math.max(2, Math.min(grid, w));
+    const gh = Math.max(2, Math.min(grid, h));
+    const out = new Float32Array(gw * gh);
+    const stepX = w / gw;
+    const stepY = h / gh;
+
+    for (let gy = 0; gy < gh; gy++) {
+      const y0 = Math.floor(gy * stepY);
+      const y1 = Math.min(h, Math.max(y0 + 1, Math.floor((gy + 1) * stepY)));
+      for (let gx = 0; gx < gw; gx++) {
+        const x0 = Math.floor(gx * stepX);
+        const x1 = Math.min(w, Math.max(x0 + 1, Math.floor((gx + 1) * stepX)));
+        let sum = 0;
+        for (let y = y0; y < y1; y++) {
+          const row = y * w;
+          for (let x = x0; x < x1; x++) {
+            const i = (row + x) * 4;
+            const a = data[i + 3];
+            if (a === 0) continue;
+            sum += (a / 255) * (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+          }
+        }
+        out[gy * gw + gx] = sum / ((x1 - x0) * (y1 - y0));
+      }
+    }
+    return { gw, gh, data: out };
+  }
+
+  // ----- shared gradient pass --------------------------------------------
+  // Central differences on the mean of the two frames, with clamped borders.
+  function gradients(intensityA, intensityB) {
+    const gw = intensityA.gw;
+    const gh = intensityA.gh;
+    const n = gw * gh;
+    const it = new Float32Array(n);
+    const ix = new Float32Array(n);
+    const iy = new Float32Array(n);
+    const avg = new Float32Array(n);
+
+    for (let i = 0; i < n; i++) {
+      it[i] = intensityB.data[i] - intensityA.data[i];
+      avg[i] = 0.5 * (intensityA.data[i] + intensityB.data[i]);
+    }
+    for (let y = 0; y < gh; y++) {
+      const yUp = y > 0 ? y - 1 : y;
+      const yDn = y < gh - 1 ? y + 1 : y;
+      const rowAbove = yUp * gw;
+      const row = y * gw;
+      const rowBelow = yDn * gw;
+      for (let x = 0; x < gw; x++) {
+        const xL = x > 0 ? x - 1 : x;
+        const xR = x < gw - 1 ? x + 1 : x;
+        const dx = (xR - xL) || 1;
+        const dy = ((rowBelow - rowAbove) / gw) || 1;
+        const i = row + x;
+        ix[i] = (avg[row + xR] - avg[row + xL]) / dx;
+        iy[i] = (avg[rowBelow + x] - avg[rowAbove + x]) / dy;
+      }
+    }
+    return { gw, gh, n, it, ix, iy };
+  }
+
+  // ----- global motion ----------------------------------------------------
+  /**
+   * Single displacement (in grid cells) explaining the whole frame, solved
+   * from the brightness-change equation
+   *     Ix·u + Iy·v + It = 0
+   * aggregated over every pixel, then re-fitted with robust weights so that
+   * pixels whose echo changed for reasons other than motion (growth, decay,
+   * new cells) stop dominating. Returns `explained` — the fraction of the
+   * temporal change the translation accounts for — which the caller uses to
+   * decide whether there is real motion to animate at all.
+   */
+  function estimateGlobal(intensityA, intensityB, options) {
+    const opts = Object.assign({}, GLOBAL_DEFAULTS, options || {});
+    const { gw, gh, n, it, ix, iy } = gradients(intensityA, intensityB);
+
+    function solve(weights) {
+      let a = 0, b = 0, c = 0, d = 0, e = 0;
+      for (let i = 0; i < n; i++) {
+        const gx = ix[i], gy = iy[i];
+        if (gx === 0 && gy === 0) continue;
+        const w = weights[i];
+        if (w <= 0) continue;
+        a += w * gx * gx;
+        b += w * gx * gy;
+        c += w * gy * gy;
+        d += -w * gx * it[i];
+        e += -w * gy * it[i];
+      }
+      // Tiny ridge keeps a degenerate (textureless) frame from dividing by 0.
+      const ridge = 1e-6 * (a + c);
+      a += ridge;
+      c += ridge;
+      const det = a * c - b * b;
+      if (Math.abs(det) < 1e-18) return null;
+      const u = (c * d - b * e) / det;
+      const v = (a * e - b * d) / det;
+      return { u, v };
+    }
+
+    const uniform = new Float32Array(n).fill(1);
+    let sol = solve(uniform);
+    if (!sol) return { u: 0, v: 0, explained: 0, gw, gh };
+
+    // Robust scale from the residuals of the plain fit, then re-fit.
+    const weights = new Float32Array(n);
+    let absSum = 0;
+    for (let i = 0; i < n; i++) {
+      const r = ix[i] * sol.u + iy[i] * sol.v + it[i];
+      weights[i] = Math.abs(r);
+      absSum += Math.abs(r);
+    }
+    const scale = Math.max(absSum / n * opts.huber, 1e-9);
+
+    let explained = 0;
+    for (let refit = 0; refit < opts.refits; refit++) {
+      for (let i = 0; i < n; i++) {
+        const r = weights[i] / scale;
+        weights[i] = 1 / (1 + r); // smooth redescending weight
+      }
+      const next = solve(weights);
+      if (!next) break;
+      sol = next;
+    }
+
+    // How much of the temporal change does this translation explain?
+    let num = 0, den = 0;
+    for (let i = 0; i < n; i++) {
+      const r = ix[i] * sol.u + iy[i] * sol.v + it[i];
+      num += weights[i] * r * r;
+      den += weights[i] * it[i] * it[i];
+    }
+    explained = den > 1e-12 ? Math.max(0, 1 - num / den) : 0;
+
+    return { u: sol.u, v: sol.v, explained, gw, gh };
+  }
+
+  // ----- dense flow -------------------------------------------------------
+  /**
+   * Horn–Schunck dense flow. When `globalShift` ({u,v} in grid cells) is
+   * given, that motion is removed from the brightness-change term first, so
+   * the solver only has to explain what is left — much better conditioned,
+   * because the global drift is the part HS least likes to represent.
+   */
+  function computeFlow(intensityA, intensityB, options) {
+    const opts = Object.assign({}, DEFAULTS, options || {});
+    const { gw, gh, n, it, ix, iy } = gradients(intensityA, intensityB);
+    const shiftU = opts.globalShift ? opts.globalShift.u : 0;
+    const shiftV = opts.globalShift ? opts.globalShift.v : 0;
+
+    let u = new Float32Array(n);
+    let v = new Float32Array(n);
+
+    // Horn–Schunck trades data fidelity for smoothness:
+    //   u = u_avg - Ix*(Ix*u_avg + Iy*v_avg + It) / (alpha^2 + Ix^2 + Iy^2)
+    // Scaling the whole image by s scales the data term by s^2, so a fixed
+    // alpha would either crush the flow to zero (small gradients, e.g. a
+    // blurry low-contrast field) or let noise run wild (sharp gradients).
+    // Deriving alpha from the mean gradient energy makes it scale-invariant.
+    let gradEnergy = 0;
+    for (let i = 0; i < n; i++) gradEnergy += ix[i] * ix[i] + iy[i] * iy[i];
+    gradEnergy /= n;
+    if (gradEnergy <= 1e-12) {
+      return { gw, gh, u, v, energy: 0 }; // featureless field: nothing to track
+    }
+    const alpha2 = opts.smoothingKappa * gradEnergy;
+    const maxDisp = opts.maxDisplacement * Math.max(gw, gh);
+
+    // Gauss–Seidel (in-place) converges about twice as fast per sweep as the
+    // Jacobi form, which matters because the global smoothness term makes HS
+    // converge slowly.
+    for (let iter = 0; iter < opts.iterations; iter++) {
+      for (let y = 0; y < gh; y++) {
+        const yUp = y > 0 ? y - 1 : y;
+        const yDn = y < gh - 1 ? y + 1 : y;
+        const rowUp = yUp * gw;
+        const row = y * gw;
+        const rowDn = yDn * gw;
+
+        for (let x = 0; x < gw; x++) {
+          const xL = x > 0 ? x - 1 : x;
+          const xR = x < gw - 1 ? x + 1 : x;
+          const i = row + x;
+
+          const uAvg = (u[rowUp + x] + u[rowDn + x] + u[row + xL] + u[row + xR]) * 0.25;
+          const vAvg = (v[rowUp + x] + v[rowDn + x] + v[row + xL] + v[row + xR]) * 0.25;
+
+          const den = alpha2 + ix[i] * ix[i] + iy[i] * iy[i];
+          const ip = ix[i] * uAvg + iy[i] * vAvg + it[i] - (ix[i] * shiftU + iy[i] * shiftV);
+          u[i] = uAvg - (ix[i] * ip) / den;
+          v[i] = vAvg - (iy[i] * ip) / den;
+        }
+      }
+    }
+
+    // Clamp runaway vectors (undefined regions can drift).
+    let energySum = 0;
+    for (let i = 0; i < n; i++) {
+      const mag = Math.sqrt(u[i] * u[i] + v[i] * v[i]);
+      if (mag > maxDisp) {
+        const k = maxDisp / mag;
+        u[i] *= k;
+        v[i] *= k;
+        energySum += maxDisp;
+      } else {
+        energySum += mag;
+      }
+    }
+
+    return { gw, gh, u, v, energy: energySum / n };
+  }
+
+  /** Sum of a uniform global offset and a dense field, for warpPair(). */
+  function addFlow(global, dense) {
+    if (!global || (global.u === 0 && global.v === 0)) return dense;
+    const u = new Float32Array(dense.u.length);
+    const v = new Float32Array(dense.v.length);
+    for (let i = 0; i < u.length; i++) {
+      u[i] = dense.u[i] + global.u;
+      v[i] = dense.v[i] + global.v;
+    }
+    return { gw: dense.gw, gh: dense.gh, u, v, energy: dense.energy };
+  }
+
+  /**
+   * Box-blur a flow field in grid space (in place).
+   *
+   * Flow solved from a 2-minute radar pair is noisy at the cell level — the
+   * residual is dominated by reflectivity evolution, not advection. One pass of
+   * a small box removes the single-cell speckle that would otherwise read as
+   * shimmering during the warp, while leaving the genuinely smooth wind field
+   * untouched (a box blur is a no-op on a constant field).
+   */
+  function blurFlow(flow, radius) {
+    const r = Math.max(0, Math.min(3, radius | 0));
+    if (r === 0) return flow;
+
+    const { gw, gh } = flow;
+    const n = gw * gh;
+    const su = new Float32Array(n);
+    const sv = new Float32Array(n);
+
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        let accU = 0, accV = 0, c = 0;
+        for (let dy = -r; dy <= r; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= gh) continue;
+          for (let dx = -r; dx <= r; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= gw) continue;
+            const i = yy * gw + xx;
+            accU += flow.u[i];
+            accV += flow.v[i];
+            c++;
+          }
+        }
+        const j = y * gw + x;
+        su[j] = accU / c;
+        sv[j] = accV / c;
+      }
+    }
+
+    flow.u.set(su);
+    flow.v.set(sv);
+    return flow;
+  }
+
+  // ----- warping ----------------------------------------------------------
+  function sampleBilinear(src, w, h, x, y, out) {
+    let fx = x - 0.5;
+    let fy = y - 0.5;
+    if (fx < 0) fx = 0;
+    if (fy < 0) fy = 0;
+    if (fx > w - 1) fx = w - 1;
+    if (fy > h - 1) fy = h - 1;
+
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const x1 = x0 + 1 < w ? x0 + 1 : x0;
+    const y1 = y0 + 1 < h ? y0 + 1 : y0;
+    const tx = fx - x0;
+    const ty = fy - y0;
+
+    const i00 = (y0 * w + x0) * 4;
+    const i10 = (y0 * w + x1) * 4;
+    const i01 = (y1 * w + x0) * 4;
+    const i11 = (y1 * w + x1) * 4;
+
+    const w00 = (1 - tx) * (1 - ty);
+    const w10 = tx * (1 - ty);
+    const w01 = (1 - tx) * ty;
+    const w11 = tx * ty;
+
+    out[0] = src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11;
+    out[1] = src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11;
+    out[2] = src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11;
+    out[3] = src[i00 + 3] * w00 + src[i10 + 3] * w10 + src[i01 + 3] * w01 + src[i11 + 3] * w11;
+  }
+
+  const _sA = [0, 0, 0, 0];
+  const _sB = [0, 0, 0, 0];
+
+  /**
+   * Render the frame at `t` ∈ [0,1] between a and b.
+   *
+   * Both sources are sampled at the intermediate instant, which is what keeps
+   * the blend from ghosting:
+   *   A sampled at p - t·flow        (advanced toward its future position)
+   *   B sampled at p + (1-t)·flow    (pulled back from its past position)
+   * Because B(q) ≈ A(q - flow(q)), both samples describe the same echo from
+   * the same instant; t=0 returns A and t=1 returns B exactly.
+   *
+   * Compositing happens in premultiplied space and is un-premultiplied on the
+   * way out, because canvas ImageData expects straight (non-premultiplied)
+   * alpha.
+   */
+  function warpPair(out, outW, outH, a, b, flow, t) {
+    const sx = outW / flow.gw;
+    const sy = outH / flow.gh;
+    const gw1 = flow.gw - 1;
+    const gh1 = flow.gh - 1;
+    const wa = 1 - t;
+    const wb = t;
+    const back = 1 - t; // how far B is pulled back toward A
+
+    for (let y = 0; y < outH; y++) {
+      const fy = (y / Math.max(1, outH - 1)) * gh1;
+      const y0 = Math.floor(fy);
+      const y1 = y0 + 1 < flow.gh ? y0 + 1 : y0;
+      const ty = fy - y0;
+
+      for (let x = 0; x < outW; x++) {
+        const fx = (x / Math.max(1, outW - 1)) * gw1;
+        const x0 = Math.floor(fx);
+        const x1 = x0 + 1 < flow.gw ? x0 + 1 : x0;
+        const tx = fx - x0;
+
+        const u = (flow.u[y0 * flow.gw + x0] * (1 - tx) + flow.u[y0 * flow.gw + x1] * tx) * (1 - ty)
+                + (flow.u[y1 * flow.gw + x0] * (1 - tx) + flow.u[y1 * flow.gw + x1] * tx) * ty;
+        const v = (flow.v[y0 * flow.gw + x0] * (1 - tx) + flow.v[y0 * flow.gw + x1] * tx) * (1 - ty)
+                + (flow.v[y1 * flow.gw + x0] * (1 - tx) + flow.v[y1 * flow.gw + x1] * tx) * ty;
+
+        const dx = u * sx;
+        const dy = v * sy;
+
+        sampleBilinear(a, outW, outH, x + 0.5 - t * dx, y + 0.5 - t * dy, _sA);
+        sampleBilinear(b, outW, outH, x + 0.5 + back * dx, y + 0.5 + back * dy, _sB);
+
+        const aA = _sA[3] / 255;
+        const aB = _sB[3] / 255;
+        const alpha = aA * wa + aB * wb;
+
+        const i = (y * outW + x) * 4;
+        if (alpha <= 0.004) {
+          out[i] = 0; out[i + 1] = 0; out[i + 2] = 0; out[i + 3] = 0;
+          continue;
+        }
+        const inv = 1 / alpha;
+        out[i] = (_sA[0] * aA * wa + _sB[0] * aB * wb) * inv;
+        out[i + 1] = (_sA[1] * aA * wa + _sB[1] * aB * wb) * inv;
+        out[i + 2] = (_sA[2] * aA * wa + _sB[2] * aB * wb) * inv;
+        out[i + 3] = alpha * 255;
+      }
+    }
+  }
+
+  const RadarMotion = {
+    DEFAULTS,
+    intensity,
+    gradients,
+    estimateGlobal,
+    computeFlow,
+    addFlow,
+    blurFlow,
+    warpPair,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = RadarMotion;
+  global.RadarMotion = RadarMotion;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+// ===== RADAR IMAGE PROCESSING =====
+//
+// WMS tiles come back as 512×512 palettised PNGs with hard, blocky edges:
+// each reflectivity bin is a flat colour region, and the "pixels" are visible
+// wherever two bins meet. Stretching those to a fullscreen background makes
+// the stair-stepping obvious.
+//
+// The fix is a joint (range-and-space) bilateral filter, which averages a
+// pixel with neighbours *only if their colour is close enough*, so it removes
+// the blocky quantisation and sensor speckle while preserving the edges that
+// actually mean something (a rain core's boundary stays sharp).
+//
+// Order matters, and it is the reason this module runs before motion
+// estimation: the speckle that a bilateral filter removes is exactly the noise
+// that would otherwise corrupt the optical-flow solver. Smooth first, then
+// measure motion on the smoothed field.
+//
+// Everything numerical here is DOM-free and exported for the Node harnesses in
+// .tmp-radar/; only createFrame() touches the page.
+
+(function (global) {
+  'use strict';
+
+  // Bilateral defaults, tuned against real CONUS tiles (see .tmp-radar).
+  // Chosen from a sweep of window size × range σ: this pair cuts high-frequency
+  // energy by ~75% while keeping ~85% of the original edge structure, which is
+  // the balance that reads as "smooth" once the tile is upscaled to full screen.
+  const DEFAULTS = {
+    sigmaSpatial: 0.9,  // px — how sharply the window favours the centre pixel
+    sigmaRange: 110,    // colour distance (0-255 units) — wide enough to bridge
+                        // quantisation steps, narrow enough to hold real edges
+    radius: 2,          // filter half-width (2 ⇒ 5×5)
+    passes: 2,          // two gentle passes beat one strong one at this size
+  };
+
+  // Fully-opaque fallback: key out the WMS background so the layer stays
+  // transparent. Only used when a response arrives without real alpha
+  // (TRANSPARENT=TRUE is requested, but a proxy or CDN can strip it).
+  const WHITE_KEY = { lo: 232, hi: 250, chroma: 16 };
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  // ----- background keying -----------------------------------------------
+  /**
+   * Soft-key near-white pixels to transparent and un-blend their colour, so
+   * the tile can sit over any map. Pixels that are white *and* desaturated
+   * are background; anything with real chroma is kept, which is what stops
+   * pale-but-genuine echo from being punched out (the old implementation
+   * hard-keyed on exact white and ate light rain).
+   */
+  function keyWhiteBackground(data) {
+    let hasAlpha = false;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] < 255) { hasAlpha = true; break; }
+    }
+    if (hasAlpha) return false;
+
+    const { lo, hi, chroma } = WHITE_KEY;
+    const span = hi - lo;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      if (mx - mn > chroma) continue;           // colourful ⇒ keep opaque
+      if (mn >= hi) {                            // pure background
+        data[i] = data[i + 1] = data[i + 2] = 0;
+        data[i + 3] = 0;
+        continue;
+      }
+      if (mn <= lo) continue;                    // solid echo ⇒ keep
+      // Partially keyed: estimate coverage from whiteness and un-premultiply.
+      const a = (hi - mn) / span;
+      const inv = 1 / a;
+      data[i] = clamp((r - (1 - a) * 255) * inv, 0, 255);
+      data[i + 1] = clamp((g - (1 - a) * 255) * inv, 0, 255);
+      data[i + 2] = clamp((b - (1 - a) * 255) * inv, 0, 255);
+      data[i + 3] = a * 255;
+    }
+    return true;
+  }
+
+  // ----- joint bilateral smoothing ---------------------------------------
+  /**
+   * Edge-preserving despeckle. Weights combine a spatial Gaussian with a
+   * range weight on colour distance; the rational falloff (1/(1+d²/σ²))
+   * avoids Math.exp in the inner loop, which is where the time goes.
+   */
+  function smoothRGBA(data, w, h, options) {
+    const opts = Object.assign({}, DEFAULTS, options || {});
+    const radius = Math.max(0, Math.min(3, opts.radius | 0));
+    if (radius === 0 || opts.passes <= 0) return data;
+
+    const size = 2 * radius + 1;
+    const spatial = new Float32Array(size * size);
+    const sig2 = 2 * opts.sigmaSpatial * opts.sigmaSpatial;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        spatial[(dy + radius) * size + (dx + radius)] = Math.exp(-(dx * dx + dy * dy) / sig2);
+      }
+    }
+
+    // Rational range falloff: 1/(1 + d²/(2σ²)), folded to avoid a division.
+    const rangeScale = 1 / (2 * opts.sigmaRange * opts.sigmaRange);
+    const passes = Math.max(1, opts.passes | 0);
+
+    let current = data;
+    for (let pass = 0; pass < passes; pass++) {
+      const next = new Uint8ClampedArray(data.length);
+      for (let y = 0; y < h; y++) {
+        const y0 = clamp(y - radius, 0, h - 1);
+        const y1 = clamp(y + radius, 0, h - 1);
+        for (let x = 0; x < w; x++) {
+          const x0 = clamp(x - radius, 0, w - 1);
+          const x1 = clamp(x + radius, 0, w - 1);
+
+          const ci = (y * w + x) * 4;
+          const cr = current[ci], cg = current[ci + 1], cb = current[ci + 2], ca = current[ci + 3];
+
+          let r = 0, g = 0, b = 0, a = 0, wsum = 0;
+          for (let yy = y0; yy <= y1; yy++) {
+            const rowBase = yy * w;
+            for (let xx = x0; xx <= x1; xx++) {
+              const i = (rowBase + xx) * 4;
+              const dr = current[i] - cr;
+              const dg = current[i + 1] - cg;
+              const db = current[i + 2] - cb;
+              const da = current[i + 3] - ca;
+              const d2 = dr * dr + dg * dg + db * db + da * da;
+              // y0/x0 already include the radius offset, so the tap index is
+              // just the neighbour's distance from the window origin.
+              const gw = spatial[(yy - y0) * size + (xx - x0)]
+                       / (1 + d2 * rangeScale);
+              r += current[i] * gw;
+              g += current[i + 1] * gw;
+              b += current[i + 2] * gw;
+              a += current[i + 3] * gw;
+              wsum += gw;
+            }
+          }
+
+          const di = (y * w + x) * 4;
+          if (wsum > 1e-6) {
+            const inv = 1 / wsum;
+            next[di] = r * inv;
+            next[di + 1] = g * inv;
+            next[di + 2] = b * inv;
+            next[di + 3] = a * inv;
+          } else {
+            next[di] = cr; next[di + 1] = cg; next[di + 2] = cb; next[di + 3] = ca;
+          }
+        }
+      }
+      current = next;
+    }
+    return current;
+  }
+
+  /** Key + smooth in one go. Returns a new buffer; the input is untouched. */
+  function processPixels(data, w, h, options) {
+    const out = new Uint8ClampedArray(data);
+    keyWhiteBackground(out);
+    const smoothed = smoothRGBA(out, w, h, options);
+    // smoothRGBA may hand back the original array when passes === 0.
+    return smoothed === out ? out : smoothed;
+  }
+
+  // ----- DOM side ---------------------------------------------------------
+  function loadImage(source) {
+    return new Promise((resolve, reject) => {
+      if (typeof source === 'string') {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('radar image failed to decode'));
+        img.src = source;
+        return;
+      }
+      if (source && typeof source.width === 'number' && source.naturalWidth !== undefined) {
+        resolve(source);
+        return;
+      }
+      reject(new Error('unsupported radar image source'));
+    });
+  }
+
+  /**
+   * Decode → key → smooth, returning the processed ImageData. The caller owns
+   * painting it (the player puts it straight onto its canvas and keeps the
+   * pixels for warping, so a second canvas here would only cost memory).
+   */
+  async function createFrame(source, options) {
+    const img = await loadImage(source);
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) throw new Error('radar image has no dimensions');
+
+    const scratch = document.createElement('canvas');
+    scratch.width = w;
+    scratch.height = h;
+    const sctx = scratch.getContext('2d', { willReadFrequently: true });
+    sctx.drawImage(img, 0, 0);
+
+    const imageData = sctx.getImageData(0, 0, w, h);
+    imageData.data.set(processPixels(imageData.data, w, h, options));
+    return { imageData, width: w, height: h };
+  }
+
+  const RadarImage = {
+    DEFAULTS,
+    WHITE_KEY,
+    keyWhiteBackground,
+    smoothRGBA,
+    processPixels,
+    createFrame,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = RadarImage;
+  global.RadarImage = RadarImage;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+// ===== RADAR ANIMATION PLAYER =====
+//
+// Everything between "a radar frame exists at the WMS" and "pixels move on the
+// page". It owns:
+//
+//   * a poll loop that reads the layer's `time` dimension and pulls only frames
+//     that are actually new (the source refreshes every ~2 minutes; asking more
+//     often just re-downloads the same image),
+//   * a small ring buffer of decoded frames, despeckled once on arrival by
+//     RadarImage so that motion estimation sees smooth reflectivity instead of
+//     quantisation noise,
+//   * dense optical flow between consecutive frames (RadarMotion), solved off
+//     the animation path,
+//   * a render loop that walks a playhead across that ring buffer and draws
+//     motion-compensated in-between frames, so the radar drifts rather than
+//     snapping, at a frame rate well above the 5 fps floor.
+//
+// Cost model, because it matters: smoothing (~60 ms) and flow solving (~20 ms)
+// happen once per new frame, off the render path. The per-render cost is a
+// single warp + putImageData, which is what the frame budget is sized against.
+
+(function (global) {
+  'use strict';
+
+  // ----- tuning -------------------------------------------------------------
+  const MAX_FRAMES = 6;         // ring depth: ~12 minutes of radar history
+  const BOOTSTRAP_FRAMES = 4;   // frames pulled on a cold start (keeps first paint fast)
+  const DWELL_MS = 2400;        // wall time the loop spends on one source frame
+  const TARGET_FPS = 15;        // render budget; adapts down if warping gets expensive
+  const MIN_FPS = 5;            // hard floor — never animate slower than this
+  const FLOW_GRID = 128;
+  const FLOW_ITERATIONS = 64;
+  const FLOW_KAPPA = 0.2;       // Horn–Schunck smoothness (tuned on real pairs)
+  const FLOW_BLUR = 1;          // post-solve box blur, in grid cells
+  const FLOW_MAX_CELLS = 12;    // sanity bound: beyond this the estimate is noise
+  const FLOW_MAX_CELLS_PER_SOURCE = 1.6; // adjacent frames more than this apart get no flow
+  const FLOW_CACHE_MAX = 48;
+
+  // Uniform zero displacement. Used when a pair has no usable flow — most
+  // importantly the loop wrap-around, where the two ends of the ring are hours
+  // of content apart and warping between them would be meaningless.
+  const ZERO_FLOW = { gw: 1, gh: 1, u: new Float32Array([0]), v: new Float32Array([0]) };
+
+  // ----- state --------------------------------------------------------------
+  let host = null;
+  let canvas = null;
+  let ctx = null;
+  let buffer = null;          // reusable ImageData render target
+  let frames = [];            // ascending by time: { time, ms, imageData, data, w, h, intensity }
+  const flowCache = new Map();
+
+  let layer = null;
+  let lat = null;
+  let lon = null;
+  let running = false;
+  let paused = false;
+  let reducedMotion = false;
+  let playhead = 0;           // float, in source-frame units, measured from frames[0]
+  let lastTick = 0;
+  let rafId = 0;
+  let pollTimer = 0;
+  let flowJob = 0;
+  let generation = 0;         // bump to abandon in-flight work
+  let latestSeen = null;      // newest `time` we have already acted on
+  let targetFps = TARGET_FPS;
+  let renderCost = 0;         // EMA of the last render's cost, ms
+
+  // ----- canvas -------------------------------------------------------------
+  function ensureCanvas() {
+    if (!host) host = document.getElementById('radar-background');
+    if (!host) return false;
+    if (canvas && canvas.isConnected) return true;
+
+    canvas = document.createElement('canvas');
+    canvas.className = 'radar-canvas';
+    canvas.width = 512;
+    canvas.height = 512;
+    ctx = canvas.getContext('2d');
+    host.appendChild(canvas);
+    return true;
+  }
+
+  function resizeTarget(w, h) {
+    if (canvas.width === w && canvas.height === h && buffer) return;
+    canvas.width = w;
+    canvas.height = h;
+    buffer = ctx.createImageData(w, h);
+  }
+
+  // ----- frame intake -------------------------------------------------------
+  function frameTimeMs(iso) {
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : NaN;
+  }
+
+  function addFrame(time, imageData) {
+    const ms = frameTimeMs(time);
+    const entry = {
+      time,
+      ms,
+      imageData,
+      data: imageData.data,
+      w: imageData.width,
+      h: imageData.height,
+      intensity: null,
+    };
+
+    const existing = frames.findIndex(f => f.time === time);
+    if (existing >= 0) {
+      frames[existing] = entry;
+    } else {
+      let at = frames.length;
+      while (at > 0 && frames[at - 1].time > time) at--;
+      frames.splice(at, 0, entry);
+      // Trimming the tail shifts every index down by one; keep the playhead on
+      // the same content so a new frame never makes the picture jump.
+      while (frames.length > MAX_FRAMES) {
+        frames.shift();
+        playhead = Math.max(0, playhead - 1);
+      }
+    }
+
+    resizeTarget(entry.w, entry.h);
+    scheduleFlowSolve();
+  }
+
+  async function fetchFrame(time) {
+    const gen = generation;
+    try {
+      const res = await window.fetchRadarImageForOverlay(lat, lon, layer, time);
+      if (!res || !res.dataUrl) return false;
+      if (gen !== generation || !running) return false;
+
+      const frame = await global.RadarImage.createFrame(res.dataUrl);
+      if (gen !== generation || !running) return false;
+
+      addFrame(time, frame.imageData);
+      return true;
+    } catch (e) {
+      console.warn('[Radar] frame failed:', time, e);
+      return false;
+    }
+  }
+
+  // ----- polling -----------------------------------------------------------
+  function schedulePoll(delay) {
+    if (pollTimer) clearTimeout(pollTimer);
+    const wait = (delay == null)
+      ? RADAR_SOURCE_INTERVAL_MS + Math.random() * RADAR_POLL_JITTER_MS
+      : delay;
+    pollTimer = setTimeout(poll, wait);
+  }
+
+  async function poll() {
+    pollTimer = 0;
+    if (!running) return;
+    const gen = generation;
+
+    try {
+      const timeline = await global.fetchRadarTimeline(layer);
+      if (gen !== generation || !running) return;
+
+      if (timeline && timeline.latest && timeline.latest !== latestSeen) {
+        latestSeen = timeline.latest;
+        await ingest(timeline, gen);
+      }
+    } catch (e) {
+      console.warn('[Radar] timeline poll failed:', e);
+    }
+
+    if (gen === generation && running) schedulePoll();
+  }
+
+  /**
+   * Pull whatever the retained window offers that we do not already hold,
+   * newest first so the animation has material as early as possible. A cold
+   * start deliberately takes fewer frames than the ring holds: the rest arrive
+   * as the source publishes them, which keeps first paint cheap.
+   */
+  async function ingest(timeline, gen) {
+    const times = Array.isArray(timeline.times) ? timeline.times.filter(Boolean) : [];
+    if (!times.length) return;
+
+    const held = new Set(frames.map(f => f.time));
+    const missing = times.slice().reverse().filter(t => !held.has(t));
+    const limit = frames.length === 0 ? BOOTSTRAP_FRAMES : missing.length;
+
+    for (const time of missing.slice(0, limit)) {
+      if (gen !== generation || !running) return;
+      await fetchFrame(time);
+    }
+  }
+
+  // ----- motion ------------------------------------------------------------
+  function flowKey(a, b) { return `${a.time}>${b.time}`; }
+
+  function scheduleFlowSolve() {
+    if (flowJob) return;
+    const run = () => { flowJob = 0; solveFlows(); };
+    if (typeof global.requestIdleCallback === 'function') {
+      flowJob = global.requestIdleCallback(run, { timeout: 500 });
+    } else {
+      flowJob = setTimeout(run, 0);
+    }
+  }
+
+  function solveFlows() {
+    if (!running) return;
+    for (let i = 0; i + 1 < frames.length; i++) {
+      const a = frames[i];
+      const b = frames[i + 1];
+      const key = flowKey(a, b);
+      if (flowCache.has(key)) continue;
+
+      // Only neighbours in *time* get a motion estimate. The pair straddling
+      // the loop wrap (newest → oldest) is half an hour apart and cross-fades.
+      if (!Number.isFinite(a.ms) || !Number.isFinite(b.ms)) continue;
+      const gap = Math.abs(b.ms - a.ms);
+      if (gap > RADAR_SOURCE_INTERVAL_MS * FLOW_MAX_CELLS_PER_SOURCE) continue;
+
+      if (!a.intensity) a.intensity = global.RadarMotion.intensity(a.data, a.w, a.h, FLOW_GRID);
+      if (!b.intensity) b.intensity = global.RadarMotion.intensity(b.data, b.w, b.h, FLOW_GRID);
+
+      try {
+        const flow = global.RadarMotion.computeFlow(a.intensity, b.intensity, {
+          grid: FLOW_GRID,
+          iterations: FLOW_ITERATIONS,
+          smoothingKappa: FLOW_KAPPA,
+          maxDisplacement: 0.1,
+        });
+        global.RadarMotion.blurFlow(flow, FLOW_BLUR);
+
+        // A huge mean displacement means the solver latched onto noise (or the
+        // two frames are not what we think they are); cross-fade instead.
+        let sum = 0;
+        for (let i2 = 0; i2 < flow.u.length; i2++) sum += Math.hypot(flow.u[i2], flow.v[i2]);
+        if (sum / flow.u.length > FLOW_MAX_CELLS) continue;
+
+        flowCache.set(key, flow);
+        if (flowCache.size > FLOW_CACHE_MAX) {
+          const oldest = flowCache.keys().next().value;
+          flowCache.delete(oldest);
+        }
+      } catch (e) {
+        console.warn('[Radar] flow solve failed:', e);
+      }
+    }
+  }
+
+  // ----- render ------------------------------------------------------------
+  function tick(now) {
+    rafId = requestAnimationFrame(tick);
+    if (!running) return;
+
+    if (paused || reducedMotion) { lastTick = now; return; }
+    if (!lastTick) { lastTick = now; return; }
+
+    const dt = now - lastTick;
+    const budget = 1000 / targetFps;
+    if (dt < budget - 1) return; // not time to draw yet; keep accumulating
+
+    lastTick = now;
+    const count = frames.length;
+    if (count > 1) {
+      playhead += dt / DWELL_MS;
+      while (playhead >= count) playhead -= count;
+    }
+    render();
+    adaptFps();
+  }
+
+  function render() {
+    if (!ctx || !buffer) return;
+    const count = frames.length;
+
+    if (count === 0) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+
+    // Reduced motion, or a single frame in the ring: nothing to interpolate.
+    if (count === 1 || reducedMotion) {
+      ctx.putImageData(frames[count - 1].imageData, 0, 0);
+      return;
+    }
+
+    const whole = Math.floor(playhead);
+    const frac = playhead - whole;
+    const a = frames[whole % count];
+    const b = frames[(whole + 1) % count];
+    const flow = flowCache.get(flowKey(a, b)) || ZERO_FLOW;
+
+    const started = performance.now();
+    global.RadarMotion.warpPair(buffer.data, a.w, a.h, a.data, b.data, flow, frac);
+    ctx.putImageData(buffer, 0, 0);
+    renderCost = renderCost * 0.8 + (performance.now() - started) * 0.2;
+  }
+
+  /** Keep the animation inside its budget: drop frames before we drop smoothness. */
+  function adaptFps() {
+    if (renderCost > 34 && targetFps > MIN_FPS) {
+      targetFps = Math.max(MIN_FPS, targetFps / 2);
+      renderCost = 0;
+    } else if (renderCost > 0 && renderCost < 9 && targetFps < 30) {
+      targetFps = Math.min(30, targetFps * 1.25);
+    }
+  }
+
+  function ensureLoop() {
+    if (rafId) return;
+    lastTick = 0;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  // ----- lifecycle ---------------------------------------------------------
+  function start(options) {
+    const nextLayer = options && options.layer;
+    const nextLat = options && options.lat;
+    const nextLon = options && options.lon;
+    if (!nextLayer || nextLat == null || nextLon == null) { stop(); return; }
+    if (!ensureCanvas()) return;
+
+    const changed = !running
+      || layer !== nextLayer
+      || Math.abs(nextLat - lat) > 1e-6
+      || Math.abs(nextLon - lon) > 1e-6;
+
+    layer = nextLayer;
+    lat = nextLat;
+    lon = nextLon;
+
+    if (changed) {
+      generation++;
+      frames = [];
+      flowCache.clear();
+      playhead = 0;
+      latestSeen = null;
+      targetFps = TARGET_FPS;
+      renderCost = 0;
+    }
+
+    running = true;
+    paused = document.hidden;
+    ensureLoop();
+    // Poll now only when we have nothing to show or have never seen a timeline;
+    // otherwise the scheduled poll owns the cadence (run() fires far more often
+    // than the source refreshes, and re-polling would just burn requests).
+    if (frames.length === 0 || latestSeen === null) schedulePoll(0);
+  }
+
+  function stop() {
+    running = false;
+    generation++;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
+    if (flowJob) {
+      if (typeof global.cancelIdleCallback === 'function') global.cancelIdleCallback(flowJob);
+      else clearTimeout(flowJob);
+      flowJob = 0;
+    }
+    frames = [];
+    flowCache.clear();
+    playhead = 0;
+    latestSeen = null;
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  /** Drop everything and start over (used when the user forces a refresh). */
+  function reset() {
+    generation++;
+    frames = [];
+    flowCache.clear();
+    playhead = 0;
+    latestSeen = null;
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (running) schedulePoll(0);
+  }
+
+  // ----- environment -------------------------------------------------------
+  if (typeof global.matchMedia === 'function') {
+    const mq = global.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotion = mq.matches;
+    if (mq.addEventListener) {
+      mq.addEventListener('change', e => { reducedMotion = e.matches; });
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+    lastTick = 0; // rebase: a hidden tab must not fast-forward the loop
+  });
+
+  const RadarPlayer = {
+    start,
+    stop,
+    reset,
+    status() {
+      return {
+        running,
+        layer,
+        frames: frames.length,
+        playhead: Number(playhead.toFixed(3)),
+        targetFps,
+        renderCostMs: Number(renderCost.toFixed(1)),
+        latest: frames.length ? frames[frames.length - 1].time : null,
+      };
+    },
+  };
+
+  global.RadarPlayer = RadarPlayer;
+  if (typeof module !== 'undefined' && module.exports) module.exports = RadarPlayer;
+})(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>
 // ===== RENDER =====
@@ -12020,13 +14315,11 @@ async function run(isBackground = false) {
     DataCacheLogSummary('location update');
     renderAll();
 
-    // Setup radar overlay select and start background radar updates (only if not "None")
+    // Setup radar overlay select and start the animated radar background
+    // (the player no-ops itself when the selection is "None")
     if (userLocation) {
       loadRadarOverlaySelect(userLocation.lat, userLocation.lon);
-      if (_selectedRadarOverlay !== 'none') {
-        loadRadarBackground(userLocation.lat, userLocation.lon);
-        startRadarUpdates(userLocation.lat, userLocation.lon);
-      }
+      startRadarBackground(userLocation.lat, userLocation.lon);
     }
 
     // Start periodic background refresh of weather data AND location
@@ -12038,134 +14331,32 @@ async function run(isBackground = false) {
   }
 }
 
-// ===== RADAR BACKGROUND STATE =====
-let _currentRadarLayer = null; // WMS layer name for current display (e.g., 'conus_cref_qcd')
-let _radarUpdateTimer = null;
-const RADAR_UPDATE_INTERVAL_MS = 4 * 60 * 1000; // 4 min — update before cache expires
-
 // ===== RADAR BACKGROUND =====
-async function loadRadarBackground(lat, lon) {
-  const bg = document.getElementById('radar-background');
-  if (!bg) return;
+// js/radar-player.js owns the canvas, the frame ring buffer, motion estimation
+// and the animation loop. Everything here is glue between app state and that
+// player: which layer is selected, and where the radar should be centred.
 
-  // Get the WMS layer name for current overlay selection
-  let selectedLayerName = _selectedRadarOverlay === 'none' ? null : RADAR_LAYERS[_selectedRadarOverlay]?.wmsLayer;
+function radarLayerName() {
+  if (_selectedRadarOverlay === 'none') return null;
+  return RADAR_LAYERS[_selectedRadarOverlay]?.wmsLayer || null;
+}
 
-  if (_selectedRadarOverlay === 'none') {
-    // Hide radar image, show animated canvas background
-    bg.style.backgroundImage = 'none';
+/**
+ * Start (or retarget) the radar background. Calling this again with the same
+ * layer and location is a no-op, so it is safe to call from every place that
+ * cares about "the radar should be showing X".
+ */
+function startRadarBackground(lat, lon) {
+  const layerName = radarLayerName();
+  if (!layerName || lat == null || lon == null) {
+    stopRadarBackground();
     return;
   }
-
-  if (!selectedLayerName) return;
-
-  _currentRadarLayer = selectedLayerName;
-
-  // Check overlay-specific cache first
-  const cached = getCachedRadarOverlay(lat, lon, selectedLayerName);
-  if (cached) {
-    console.log('[Radar] Loading cached overlay');
-    makeWhiteTransparent(cached, (transparentUrl) => {
-      bg.style.backgroundImage = `url(${transparentUrl})`;
-      bg.style.backgroundSize = 'cover';
-      bg.style.backgroundPosition = 'center';
-      bg.style.backgroundRepeat = 'no-repeat';
-    });
-    return;
-  }
-
-  // Not cached — show animated canvas first (no stale data)
-  bg.style.backgroundImage = 'none';
-  console.log('[Radar] Overlay not cached, showing animated background while loading');
-
-  const dataUrl = await window.fetchRadarImageForOverlay(lat, lon, selectedLayerName);
-  if (dataUrl) {
-    makeWhiteTransparent(dataUrl, (transparentUrl) => {
-      bg.style.backgroundImage = `url(${transparentUrl})`;
-      bg.style.backgroundSize = 'cover';
-      bg.style.backgroundPosition = 'center';
-      bg.style.backgroundRepeat = 'no-repeat';
-    });
-  }
+  window.RadarPlayer.start({ lat, lon, layer: layerName });
 }
 
-// Refresh the currently-displayed radar overlay
-async function refreshRadarBackground(lat, lon) {
-  // Only refresh if we have an active overlay and valid coordinates
-  if (!_currentRadarLayer || !lat || !lon) return;
-  // Also skip if the overlay is "none" (shouldn't happen but be safe)
-  if (_selectedRadarOverlay === 'none') return;
-
-  const dataUrl = await window.fetchRadarImageForOverlay(lat, lon, _currentRadarLayer);
-  if (!dataUrl) return;
-
-  const bg = document.getElementById('radar-background');
-  if (!bg) return;
-
-  makeWhiteTransparent(dataUrl, (transparentUrl) => {
-    bg.style.backgroundImage = `url(${transparentUrl})`;
-    bg.style.backgroundSize = 'cover';
-    bg.style.backgroundPosition = 'center';
-    bg.style.backgroundRepeat = 'no-repeat';
-  });
-}
-
-// Process image to replace white pixels with transparency
-function makeWhiteTransparent(dataUrl, callback) {
-  const img = new Image();
-  img.onload = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-
-    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const data = imageData.data;
-
-    // Replace white pixels (R,G,B > 240) with full transparency
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i] > 240 && data[i + 1] > 240 && data[i + 2] > 240) {
-        data[i + 3] = 0; // alpha = 0
-      }
-    }
-
-    ctx.putImageData(imageData, 0, 0);
-    callback(canvas.toDataURL('image/png'));
-  };
-  img.src = dataUrl;
-}
-
-// Start radar background updates (only if overlay is displayed)
-function startRadarUpdates(lat, lon) {
-  if (_radarUpdateTimer) clearInterval(_radarUpdateTimer);
-
-  // Use the shortest TTL from all city data to determine refresh interval
-  let shortestTTL = Infinity;
-  if (weatherData.length > 0) {
-    for (const city of weatherData) {
-      const ttl = getCityShortestTTL(city);
-      if (ttl < shortestTTL) shortestTTL = ttl;
-    }
-  }
-
-  // Radar refresh interval: 80% of the radar TTL, minimum 2 minutes
-  if (shortestTTL === Infinity) {
-    console.log('[Radar] No TTL data available, skipping background updates');
-    return;
-  }
-  const interval = Math.max(2 * 60 * 1000, shortestTTL * BACKGROUND_REFRESH_FRACTION);
-  _radarUpdateTimer = setInterval(() => refreshRadarBackground(lat, lon), interval);
-
-  console.log(`[Radar] Background updates every ${Math.round(interval / 1000)}s (shortest TTL: ${Math.round(shortestTTL / 1000)}s)`);
-}
-
-// Stop radar background updates
-function stopRadarUpdates() {
-  if (_radarUpdateTimer) {
-    clearInterval(_radarUpdateTimer);
-    _radarUpdateTimer = null;
-  }
+function stopRadarBackground() {
+  window.RadarPlayer.stop();
 }
 
 // ===== RADAR COMBO BOX =====
@@ -12222,36 +14413,20 @@ function loadRadarOverlaySelect(lat, lon) {
 function applyRadarOverlaySelection(lat, lon) {
   const sel = document.getElementById('radar-overlay-select');
   if (!sel) return;
-  const wasNone = _selectedRadarOverlay === 'none';
-  const isNowNone = sel.value === 'none';
+
   _selectedRadarOverlay = sel.value;
   localStorage.setItem('hasw_radar_overlay', _selectedRadarOverlay);
 
-  // Set the current layer before any conditional branches so it's correct for both cache lookup and display
-  _currentRadarLayer = RADAR_LAYERS[_selectedRadarOverlay]?.wmsLayer || null;
-
-  // If switching TO "None", stop background updates and clear radar image
-  if (isNowNone && !wasNone) {
-    stopRadarUpdates();
-    const bg = document.getElementById('radar-background');
-    if (bg) bg.style.backgroundImage = 'none';
-    _currentRadarLayer = null;
-    return;
+  // First time the user touches the combo box: pull the server's layer list
+  // (cached 50 min) so non-built-in layers become selectable.
+  if (!_radarOptionsLoaded && lat && lon) {
+    _loadDiscoveredRadarLayers(sel, lat, lon);
   }
 
-  // If switching FROM "None", start background updates and load image
-  if (!isNowNone && wasNone) {
-    // Load discovered layers on first interaction with the combo box
-    if (!_radarOptionsLoaded && lat && lon) {
-      _loadDiscoveredRadarLayers(sel, lat, lon);
-    }
-    loadRadarBackground(lat, lon);
-    startRadarUpdates(lat, lon);
-    return;
-  }
-
-  // Same overlay type, just reload the image (don't restart timer)
-  loadRadarBackground(lat, lon);
+  // One entry point for every transition: "None" stops the player, switching
+  // layers restarts it with a fresh ring buffer, and re-picking the same layer
+  // is a no-op.
+  startRadarBackground(lat, lon);
 }
 
 // Load discovered radar layers from GetCapabilities (deferred until user first interacts with combo box)
