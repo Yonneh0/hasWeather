@@ -298,10 +298,14 @@
 
   /** Keep the animation inside its budget: drop frames before we drop smoothness. */
   function adaptFps() {
-    if (renderCost > 34 && targetFps > MIN_FPS) {
+    // Decide on duty cycle, not raw frame time. A 41 ms warp is perfectly fine
+    // at 15 fps (62% of each second spent drawing); a fixed "over 34 ms" trigger
+    // would slam the playhead to the 5 fps floor on any 1024² machine.
+    const duty = renderCost * targetFps;
+    if (duty > 800 && targetFps > MIN_FPS) {
       targetFps = Math.max(MIN_FPS, targetFps / 2);
       renderCost = 0;
-    } else if (renderCost > 0 && renderCost < 9 && targetFps < 30) {
+    } else if (renderCost > 0 && duty < 200 && targetFps < 30) {
       targetFps = Math.min(30, targetFps * 1.25);
     }
   }

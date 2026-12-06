@@ -19,7 +19,15 @@
 // distinct colours (measured: 97-513 colours per tile).
 
 const RADAR_WMS_BASE = 'https://opengeo.ncep.noaa.gov/geoserver/conus/';
-const RADAR_IMAGE_SIZE = 512;      // WMS render size, pixels per edge
+// Geometry reference. The storm-marker maths and the CSS map container are
+// expressed in these units, so changing it means changing card-components.css.
+const RADAR_IMAGE_SIZE = 512;
+// Pixels actually requested from the WMS. The bitmap is displayed at up to
+// ~2800 CSS px wide; a 512 px source meant ~5.5x magnification, which is what
+// made edges read as soft mush no matter how well they were processed. 1024 px
+// roughly halves that and still costs only ~240 KB as png8, inside the cache
+// budget below.
+const RADAR_RENDER_SIZE = 1024;
 const RADAR_BBOX_RADIUS_KM = 200; // square area centred on the user
 
 // ===== CADENCE =====
@@ -36,11 +44,15 @@ const RADAR_CACHE_STORAGE_TTL = 30 * 60 * 1000;
 const RADAR_TIMELINE_TTL = RADAR_SOURCE_INTERVAL_MS;
 
 // ===== CACHE BUDGET =====
-const RADAR_OVERLAY_CACHE_MAX = 8;
+// Frames are stored as data URLs, so a ~240 KB png8 costs ~320 KB of localStorage
+// (base64 overhead). Six of those stay inside the byte budget with room to spare;
+// the budget is the real guard, the count cap just stops a long tail of stubs.
+const RADAR_OVERLAY_CACHE_MAX = 6;
 const RADAR_CACHE_BUDGET_BYTES = 2.25 * 1024 * 1024;
 
 // 8-bit PNG keeps the WMS alpha channel and is ~2.3x smaller than image/png
-// (155 KB vs 362 KB for a busy 512x512 CONUS tile).
+// (~240 KB vs ~560 KB for a busy 1024x1024 CONUS tile), because the
+// reflectivity colormaps use far fewer than 256 distinct colours.
 const RADAR_WMS_FORMAT = 'image/png8';
 
 const RADAR_WMS_TIMEOUT_MS = 15000;
@@ -94,7 +106,7 @@ function buildRadarImageUrl(lat, lon, layer, timeIso) {
     'SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1' +
     `&FORMAT=${encodeURIComponent(RADAR_WMS_FORMAT)}` +
     `&LAYERS=${encodeURIComponent(layer)}` +
-    `&WIDTH=${RADAR_IMAGE_SIZE}&HEIGHT=${RADAR_IMAGE_SIZE}` +
+    `&WIDTH=${RADAR_RENDER_SIZE}&HEIGHT=${RADAR_RENDER_SIZE}` +
     '&SRS=EPSG:3857&BBOX=' + bbox.join(',');
 
   // TRANSPARENT=TRUE gives real alpha instead of an opaque white backdrop —
@@ -246,10 +258,13 @@ async function fetchRadarFrameFromWms(lat, lon, layer, timeIso) {
 // Key granularity is ~1.1 km (COORD_ROUND_PRECISION), matching cache.js. The
 // old 4-decimal keys minted a brand new entry every time the GPS jittered a
 // few metres, which is what drove the storage blowouts this budget now caps.
+// The render size is part of the key so that bumping RADAR_RENDER_SIZE
+// alone invalidates every stored frame instead of serving old-resolution
+// pixels under a new-resolution key.
 function getRadarOverlayCacheKey(lat, lon, layer) {
   const la = (Math.round(lat * COORD_ROUND_PRECISION) / COORD_ROUND_PRECISION).toFixed(2);
   const lo = (Math.round(lon * COORD_ROUND_PRECISION) / COORD_ROUND_PRECISION).toFixed(2);
-  return `hasw_radar2_${layer}_${la}_${lo}`;
+  return `hasw_radar2_${RADAR_RENDER_SIZE}_${layer}_${la}_${lo}`;
 }
 
 /**

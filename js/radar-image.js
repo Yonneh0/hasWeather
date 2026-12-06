@@ -1,19 +1,32 @@
 // ===== RADAR IMAGE PROCESSING =====
 //
-// WMS tiles come back as 512×512 palettised PNGs with hard, blocky edges:
-// each reflectivity bin is a flat colour region, and the "pixels" are visible
+// WMS tiles come back as palettised PNGs with hard, blocky edges: each
+// reflectivity bin is a flat colour region, and the "pixels" are visible
 // wherever two bins meet. Stretching those to a fullscreen background makes
 // the stair-stepping obvious.
 //
-// The fix is a joint (range-and-space) bilateral filter, which averages a
-// pixel with neighbours *only if their colour is close enough*, so it removes
-// the blocky quantisation and sensor speckle while preserving the edges that
-// actually mean something (a rain core's boundary stays sharp).
+// A plain blur would fix the speckle and destroy the picture: reflectivity is
+// piecewise-constant, so the information *is* the edges, and averaging across
+// them turns a rain core's boundary into mush. This module therefore never
+// blends across boundaries. It does two things instead:
+//
+//   1. denoisePixels — an outlier-replacement majority filter. A pixel whose
+//      colour is a minority in its neighbourhood is snapped to the majority
+//      colour. Speckle and single-pixel dither disappear; true step edges are
+//      not averaged, they are reinforced (the majority side wins outright).
+//   2. antiAliasEdges — gradient-gated smoothing. Only pixels that sit on a
+//      boundary are blended toward a 3×3 Gaussian, which replaces each 1-px
+//      stair-step with a one-pixel graded transition. That is what "anti
+//      aliased" means here: crisp, defined edges that do not catch the eye as
+//      jaggies when magnified, with interiors left completely untouched.
+//
+// (sharpenEdges, an edge-gated unsharp mask, is implemented but off by default:
+// on this dithered source it amplifies the dither into visible banding.)
 //
 // Order matters, and it is the reason this module runs before motion
-// estimation: the speckle that a bilateral filter removes is exactly the noise
-// that would otherwise corrupt the optical-flow solver. Smooth first, then
-// measure motion on the smoothed field.
+// estimation: the dither that the majority filter removes is exactly the noise
+// that would otherwise corrupt the optical-flow solver. Clean first, then
+// measure motion on the cleaned field.
 //
 // Everything numerical here is DOM-free and exported for the Node harnesses in
 // .tmp-radar/; only createFrame() touches the page.
@@ -21,16 +34,26 @@
 (function (global) {
   'use strict';
 
-  // Bilateral defaults, tuned against real CONUS tiles (see .tmp-radar).
-  // Chosen from a sweep of window size × range σ: this pair cuts high-frequency
-  // energy by ~75% while keeping ~85% of the original edge structure, which is
-  // the balance that reads as "smooth" once the tile is upscaled to full screen.
+  // Tuning for the edge-preserving pipeline, swept against real CONUS tiles.
+  // `denoise` must stay a plurality test (minVotes > half the window) or it
+  // starts eating thin features; `antiAlias.threshold/span` set the gradient
+  // band in which the smoothing is allowed to act — too low and interior dither
+  // gets smoothed, too high and stair-steps survive.
   const DEFAULTS = {
-    sigmaSpatial: 0.9,  // px — how sharply the window favours the centre pixel
-    sigmaRange: 110,    // colour distance (0-255 units) — wide enough to bridge
-                        // quantisation steps, narrow enough to hold real edges
-    radius: 2,          // filter half-width (2 ⇒ 5×5)
-    passes: 2,          // two gentle passes beat one strong one at this size
+    denoise: {
+      radius: 1,   // 3×3 window; 5×5 starts rounding off cell corners
+      minVotes: 5, // majority of 9 — the centre is only overridden on a clear win
+    },
+    antiAlias: {
+      threshold: 10, // gradient below this is interior, not a boundary
+      span: 46,      // gradient range over which the AA weight ramps 0 → 1
+      strength: 0.8, // never fully replace: keep some of the original step
+    },
+    // Off by default. On this dithered palettised source an unsharp mask
+    // amplifies the dither into visible banding; edge definition now comes
+    // from rendering at RADAR_RENDER_SIZE plus the gradient-gated AA above,
+    // which anti-aliases boundaries without smearing interiors.
+    sharpen: null,
   };
 
   // Fully-opaque fallback: key out the WMS background so the layer stays
@@ -81,89 +104,228 @@
     return true;
   }
 
-  // ----- joint bilateral smoothing ---------------------------------------
-  /**
-   * Edge-preserving despeckle. Weights combine a spatial Gaussian with a
-   * range weight on colour distance; the rational falloff (1/(1+d²/σ²))
-   * avoids Math.exp in the inner loop, which is where the time goes.
-   */
-  function smoothRGBA(data, w, h, options) {
-    const opts = Object.assign({}, DEFAULTS, options || {});
-    const radius = Math.max(0, Math.min(3, opts.radius | 0));
-    if (radius === 0 || opts.passes <= 0) return data;
-
-    const size = 2 * radius + 1;
-    const spatial = new Float32Array(size * size);
-    const sig2 = 2 * opts.sigmaSpatial * opts.sigmaSpatial;
-    for (let dy = -radius; dy <= radius; dy++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        spatial[(dy + radius) * size + (dx + radius)] = Math.exp(-(dx * dx + dy * dy) / sig2);
-      }
-    }
-
-    // Rational range falloff: 1/(1 + d²/(2σ²)), folded to avoid a division.
-    const rangeScale = 1 / (2 * opts.sigmaRange * opts.sigmaRange);
-    const passes = Math.max(1, opts.passes | 0);
-
-    let current = data;
-    for (let pass = 0; pass < passes; pass++) {
-      const next = new Uint8ClampedArray(data.length);
-      for (let y = 0; y < h; y++) {
-        const y0 = clamp(y - radius, 0, h - 1);
-        const y1 = clamp(y + radius, 0, h - 1);
-        for (let x = 0; x < w; x++) {
-          const x0 = clamp(x - radius, 0, w - 1);
-          const x1 = clamp(x + radius, 0, w - 1);
-
-          const ci = (y * w + x) * 4;
-          const cr = current[ci], cg = current[ci + 1], cb = current[ci + 2], ca = current[ci + 3];
-
-          let r = 0, g = 0, b = 0, a = 0, wsum = 0;
-          for (let yy = y0; yy <= y1; yy++) {
-            const rowBase = yy * w;
-            for (let xx = x0; xx <= x1; xx++) {
-              const i = (rowBase + xx) * 4;
-              const dr = current[i] - cr;
-              const dg = current[i + 1] - cg;
-              const db = current[i + 2] - cb;
-              const da = current[i + 3] - ca;
-              const d2 = dr * dr + dg * dg + db * db + da * da;
-              // y0/x0 already include the radius offset, so the tap index is
-              // just the neighbour's distance from the window origin.
-              const gw = spatial[(yy - y0) * size + (xx - x0)]
-                       / (1 + d2 * rangeScale);
-              r += current[i] * gw;
-              g += current[i + 1] * gw;
-              b += current[i + 2] * gw;
-              a += current[i + 3] * gw;
-              wsum += gw;
-            }
-          }
-
-          const di = (y * w + x) * 4;
-          if (wsum > 1e-6) {
-            const inv = 1 / wsum;
-            next[di] = r * inv;
-            next[di + 1] = g * inv;
-            next[di + 2] = b * inv;
-            next[di + 3] = a * inv;
-          } else {
-            next[di] = cr; next[di + 1] = cg; next[di + 2] = cb; next[di + 3] = ca;
-          }
-        }
-      }
-      current = next;
-    }
-    return current;
+  // ----- speckle removal --------------------------------------------------
+  function packPixel(data, i) {
+    return (((data[i] << 24) | (data[i + 1] << 16) | (data[i + 2] << 8) | data[i + 3]) >>> 0);
   }
 
-  /** Key + smooth in one go. Returns a new buffer; the input is untouched. */
+  /**
+   * Outlier-replacement majority filter, in place.
+   *
+   * Every distinct colour in the tile is mapped to a dense index once, then each
+   * pixel is overruled only when the plurality colour in its neighbourhood wins
+   * by a clear margin. Isolated speckle and single-pixel dither disappear; a
+   * genuine step edge is untouched, because on one side of it the majority *is*
+   * that side's colour. Nothing is averaged, so nothing bleeds across a
+   * boundary — which is exactly what a bilateral/box filter does and why it
+   * reads as blur.
+   */
+  function denoisePixels(data, w, h, options) {
+    const opts = Object.assign({}, DEFAULTS.denoise, options || {});
+    const radius = Math.max(1, Math.min(2, opts.radius | 0));
+    const minVotes = Math.max(2, opts.minVotes | 0);
+
+    // Pass 1: colour → dense id. Radar tiles are palettised, so this is a small
+    // table (a few hundred entries) and the tally below stays O(1) per tap.
+    const index = new Map();
+    const colors = [];
+    const ids = new Int32Array((w * h));
+    for (let p = 0, i = 0; i < data.length; i += 4, p++) {
+      const key = packPixel(data, i);
+      let id = index.get(key);
+      if (id === undefined) { id = colors.length; index.set(key, id); colors.push(key); }
+      ids[p] = id;
+    }
+    if (colors.length < 2) return data; // uniform tile: nothing to clean
+
+    const counts = new Int32Array(colors.length);
+    const touched = new Int32Array((2 * radius + 1) * (2 * radius + 1));
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        const centre = ids[p];
+        let n = 0;
+        for (let dy = -radius; dy <= radius; dy++) {
+          const yy = y + dy < 0 ? 0 : (y + dy >= h ? h - 1 : y + dy);
+          const row = yy * w;
+          for (let dx = -radius; dx <= radius; dx++) {
+            const xx = x + dx < 0 ? 0 : (x + dx >= w ? w - 1 : x + dx);
+            const id = ids[row + xx];
+            if (counts[id]++ === 0) touched[n++] = id;
+          }
+        }
+        let winner = centre;
+        let best = counts[centre];
+        for (let t = 0; t < n; t++) {
+          const id = touched[t];
+          if (counts[id] > best) { best = counts[id]; winner = id; }
+        }
+        if (winner !== centre && best >= minVotes) {
+          const key = colors[winner];
+          const i = p * 4;
+          data[i] = (key >>> 24) & 255;
+          data[i + 1] = (key >>> 16) & 255;
+          data[i + 2] = (key >>> 8) & 255;
+          data[i + 3] = key & 255;
+        }
+        for (let t = 0; t < n; t++) counts[touched[t]] = 0;
+      }
+    }
+    return data;
+  }
+
+  // ----- anti-aliasing ----------------------------------------------------
+  /**
+   * Boundary-localised anti-aliasing.
+   *
+   * A palettised tile meets itself in hard 1-px stair-steps; magnified, those
+   * read as jaggies. Smoothing the whole tile would fix the jaggies and ruin
+   * the picture, so the smoothing is *gated by local gradient*: only pixels
+   * that sit on a boundary are blended toward a 3×3 Gaussian, and only partly
+   * (strength < 1), which replaces each stair-step with a one-pixel graded
+   * transition. Flat interiors have gradient ≈ 0 and are never touched, so
+   * nothing bleeds and no region loses its colour.
+   */
+  function antiAliasEdges(data, w, h, options) {
+    const opts = Object.assign({}, DEFAULTS.antiAlias, options || {});
+    const t0 = opts.threshold;
+    const span = Math.max(1, opts.span);
+    const strength = Math.max(0, Math.min(1, opts.strength));
+    if (strength === 0) return data;
+
+    // Gradient and blend in one sweep. The 3×3 blur is evaluated *only* for
+    // pixels that actually sit on a boundary; interiors copy straight through.
+    // Evaluating it everywhere cost ~36 extra loads per pixel over the whole
+    // tile, which dominated the frame-ingest cost at 1024².
+    const out = new Uint8ClampedArray(data.length);
+    for (let y = 0; y < h; y++) {
+      const up = (y > 0 ? y - 1 : 0) * w;
+      const dn = (y < h - 1 ? y + 1 : h - 1) * w;
+      const yc = y * w;
+      for (let x = 0; x < w; x++) {
+        const lf = yc + (x > 0 ? x - 1 : 0);
+        const rt = yc + (x < w - 1 ? x + 1 : w - 1);
+        const i = (yc + x) * 4;
+        let m = 0;
+        for (let c = 0; c < 4; c++) {
+          const v = data[i + c];
+          let d = v - data[lf * 4 + c]; if (d < 0) d = -d; if (d > m) m = d;
+          d = v - data[rt * 4 + c]; if (d < 0) d = -d; if (d > m) m = d;
+          d = v - data[(up + x) * 4 + c]; if (d < 0) d = -d; if (d > m) m = d;
+          d = v - data[(dn + x) * 4 + c]; if (d < 0) d = -d; if (d > m) m = d;
+        }
+        let t = (m - t0) / span;
+        if (t <= 0) {
+          out[i] = data[i]; out[i + 1] = data[i + 1]; out[i + 2] = data[i + 2]; out[i + 3] = data[i + 3];
+          continue;
+        }
+        if (t > 1) t = 1;
+        t *= strength;
+        const xp = x > 0 ? x - 1 : 0;
+        const xm = x < w - 1 ? x + 1 : w - 1;
+        for (let c = 0; c < 4; c++) {
+          const s =
+            data[(up + xp) * 4 + c] + data[(up + x) * 4 + c] * 2 + data[(up + xm) * 4 + c] +
+            data[(yc + xp) * 4 + c] * 2 + data[i + c] * 4 + data[(yc + xm) * 4 + c] * 2 +
+            data[(dn + xp) * 4 + c] + data[(dn + x) * 4 + c] * 2 + data[(dn + xm) * 4 + c];
+          out[i + c] = data[i + c] + (s / 16 - data[i + c]) * t;
+        }
+      }
+    }
+    return out;
+  }
+
+  // ----- edge definition --------------------------------------------------
+  /**
+   * Edge-gated unsharp mask.
+   *
+   * A box blur gives "the surroundings"; the difference against the pixel is
+   * the local detail. That detail is added back scaled by a soft gate
+   * |d|/(|d|+gate), so flat areas (d≈0) are left completely alone — no noise
+   * amplification — while real boundaries get their contrast pushed up and read
+   * as defined steps instead of soft ramps.
+   */
+  function sharpenEdges(data, w, h, options) {
+    const opts = Object.assign({}, DEFAULTS.sharpen, options || {});
+    const radius = Math.max(1, Math.min(3, opts.radius | 0));
+    const amount = opts.amount;
+    const gate = Math.max(1, opts.gate);
+    const inv = 1 / (2 * radius + 1);
+
+    const surround = new Float32Array(data.length);
+    const scratch = new Float32Array(data.length);
+
+    // Separable box blur, one channel at a time, with a sliding-window sum.
+    for (let c = 0; c < 4; c++) {
+      for (let y = 0; y < h; y++) {
+        const row = y * w;
+        let acc = 0;
+        for (let k = -radius; k <= radius; k++) {
+          acc += data[row + (k < 0 ? 0 : (k >= w ? w - 1 : k))*4 + c];
+        }
+        for (let x = 0; x < w; x++) {
+          scratch[(row + x) * 4 + c] = acc * inv;
+          const back = x - radius < 0 ? 0 : x - radius;
+          const fore = x + radius + 1 >= w ? w - 1 : x + radius + 1;
+          acc += data[row + fore * 4 + c] - data[row + back * 4 + c];
+        }
+      }
+      for (let x = 0; x < w; x++) {
+        let acc = 0;
+        for (let k = -radius; k <= radius; k++) {
+          acc += scratch[(k < 0 ? 0 : (k >= h ? h - 1 : k)) * w * 4 + x * 4 + c];
+        }
+        for (let y = 0; y < h; y++) {
+          surround[(y * w + x) * 4 + c] = acc * inv;
+          const back = y - radius < 0 ? 0 : y - radius;
+          const fore = y + radius + 1 >= h ? h - 1 : y + radius + 1;
+          acc += scratch[(fore * w + x) * 4 + c] - scratch[(back * w + x) * 4 + c];
+        }
+      }
+    }
+
+    const out = new Uint8ClampedArray(data.length);
+    const cap = opts.cap;
+    for (let i = 0; i < data.length; i += 4) {
+      // Detail is measured on luminance and applied evenly to R,G,B, so a
+      // boundary gets crisper without shifting hue — per-channel unsharp turns
+      // blue echo edges purple. Alpha is gated separately: the coverage edge is
+      // what the map behind shows through, and it must not chase the colour edge.
+      const lr = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      const ls = 0.299 * surround[i] + 0.587 * surround[i + 1] + 0.114 * surround[i + 2];
+      const d = lr - ls;
+      const ad = d < 0 ? -d : d;
+      let boost = amount * d * (ad / (ad + gate));
+      if (boost > cap) boost = cap; else if (boost < -cap) boost = -cap;
+      out[i] = data[i] + boost;
+      out[i + 1] = data[i + 1] + boost;
+      out[i + 2] = data[i + 2] + boost;
+
+      const da = data[i + 3] - surround[i + 3];
+      const aa = da < 0 ? -da : da;
+      let ab = 0.85 * da * (aa / (aa + gate));
+      if (ab > cap) ab = cap; else if (ab < -cap) ab = -cap;
+      out[i + 3] = data[i + 3] + ab;
+    }
+    return out;
+  }
+
+  /** Key → denoise → sharpen, in one call. Returns a new buffer. */
   function processPixels(data, w, h, options) {
+    const opts = Object.assign({}, DEFAULTS, options || {});
     const out = new Uint8ClampedArray(data);
     keyWhiteBackground(out);
-    const smoothed = smoothRGBA(out, w, h, options);
-    // smoothRGBA may hand back the original array when passes === 0.
-    return smoothed === out ? out : smoothed;
+    if (opts.denoise !== false && opts.denoise !== null) {
+      denoisePixels(out, w, h, typeof opts.denoise === 'object' ? opts.denoise : {});
+    }
+    if (opts.antiAlias !== false && opts.antiAlias !== null) {
+      out.set(antiAliasEdges(out, w, h, typeof opts.antiAlias === 'object' ? opts.antiAlias : {}));
+    }
+    if (opts.sharpen !== false && opts.sharpen !== null) {
+      out.set(sharpenEdges(out, w, h, typeof opts.sharpen === 'object' ? opts.sharpen : {}));
+    }
+    return out;
   }
 
   // ----- DOM side ---------------------------------------------------------
@@ -186,9 +348,9 @@
   }
 
   /**
-   * Decode → key → smooth, returning the processed ImageData. The caller owns
-   * painting it (the player puts it straight onto its canvas and keeps the
-   * pixels for warping, so a second canvas here would only cost memory).
+   * Decode → key → denoise → sharpen, returning the processed ImageData. The
+   * caller owns painting it (the player puts it straight onto its canvas and
+   * keeps the pixels for warping, so a second canvas here would cost memory).
    */
   async function createFrame(source, options) {
     const img = await loadImage(source);
@@ -211,7 +373,9 @@
     DEFAULTS,
     WHITE_KEY,
     keyWhiteBackground,
-    smoothRGBA,
+    denoisePixels,
+    antiAliasEdges,
+    sharpenEdges,
     processPixels,
     createFrame,
   };
