@@ -7130,50 +7130,123 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
    * alpha.
    */
   function warpPair(out, outW, outH, a, b, flow, t) {
-    const sx = outW / flow.gw;
-    const sy = outH / flow.gh;
-    const gw1 = flow.gw - 1;
-    const gh1 = flow.gh - 1;
+    const gw = flow.gw;
+    const gh = flow.gh;
+    const U = flow.u;
+    const V = flow.v;
+    const sx = outW / gw;
+    const sy = outH / gh;
+    const gw1 = gw - 1;
+    const gh1 = gh - 1;
     const wa = 1 - t;
     const wb = t;
     const back = 1 - t; // how far B is pulled back toward A
+    const maxW = outW - 1;
+    const maxH = outH - 1;
+    const denX = maxW > 0 ? maxW : 1;
+    const denY = maxH > 0 ? maxH : 1;
+    const INV255 = 1 / 255;
+
+    // The flow-grid lookup weights are identical on every row, so build the
+    // column indices once instead of re-deriving them with Math.floor inside
+    // the pixel loop (that was the single biggest cost at 1024²).
+    const cx0 = new Int32Array(outW);
+    const cx1 = new Int32Array(outW);
+    const cwt = new Float32Array(outW);
+    for (let x = 0; x < outW; x++) {
+      const fx = (x / denX) * gw1;
+      let x0 = fx | 0;
+      if (x0 > gw1) x0 = gw1;
+      cwt[x] = fx - x0;
+      cx0[x] = x0;
+      cx1[x] = x0 + 1 < gw ? x0 + 1 : x0;
+    }
 
     for (let y = 0; y < outH; y++) {
-      const fy = (y / Math.max(1, outH - 1)) * gh1;
-      const y0 = Math.floor(fy);
-      const y1 = y0 + 1 < flow.gh ? y0 + 1 : y0;
+      const fy = (y / denY) * gh1;
+      let y0 = fy | 0;
+      if (y0 > gh1) y0 = gh1;
       const ty = fy - y0;
+      const y1 = y0 + 1 < gh ? y0 + 1 : y0;
+      const ity = 1 - ty;
+      const r0 = y0 * gw;
+      const r1 = y1 * gw;
+      const rowBase = y * outW * 4;
+      const cy = y + 0.5;
 
       for (let x = 0; x < outW; x++) {
-        const fx = (x / Math.max(1, outW - 1)) * gw1;
-        const x0 = Math.floor(fx);
-        const x1 = x0 + 1 < flow.gw ? x0 + 1 : x0;
-        const tx = fx - x0;
-
-        const u = (flow.u[y0 * flow.gw + x0] * (1 - tx) + flow.u[y0 * flow.gw + x1] * tx) * (1 - ty)
-                + (flow.u[y1 * flow.gw + x0] * (1 - tx) + flow.u[y1 * flow.gw + x1] * tx) * ty;
-        const v = (flow.v[y0 * flow.gw + x0] * (1 - tx) + flow.v[y0 * flow.gw + x1] * tx) * (1 - ty)
-                + (flow.v[y1 * flow.gw + x0] * (1 - tx) + flow.v[y1 * flow.gw + x1] * tx) * ty;
-
+        const j0 = cx0[x];
+        const j1 = cx1[x];
+        const tx = cwt[x];
+        const itx = 1 - tx;
+        const u = (U[r0 + j0] * itx + U[r0 + j1] * tx) * ity
+                + (U[r1 + j0] * itx + U[r1 + j1] * tx) * ty;
+        const v = (V[r0 + j0] * itx + V[r0 + j1] * tx) * ity
+                + (V[r1 + j0] * itx + V[r1 + j1] * tx) * ty;
         const dx = u * sx;
         const dy = v * sy;
 
-        sampleBilinear(a, outW, outH, x + 0.5 - t * dx, y + 0.5 - t * dy, _sA);
-        sampleBilinear(b, outW, outH, x + 0.5 + back * dx, y + 0.5 + back * dy, _sB);
+        // Both bilinear samples are inlined: a helper call per sample per pixel
+        // costs more than the ~30 arithmetic ops it saves at 1024².
+        let fx = x - t * dx;
+        let fy = y - t * dy;
+        if (fx < 0) fx = 0; else if (fx > maxW) fx = maxW;
+        if (fy < 0) fy = 0; else if (fy > maxH) fy = maxH;
+        let x0 = fx | 0;
+        let y0 = fy | 0;
+        let x1 = x0 + 1 < outW ? x0 + 1 : x0;
+        let y1 = y0 + 1 < outH ? y0 + 1 : y0;
+        const wx = fx - x0;
+        const wy = fy - y0;
+        const p00 = (y0 * outW + x0) * 4;
+        const p10 = (y0 * outW + x1) * 4;
+        const p01 = (y1 * outW + x0) * 4;
+        const p11 = (y1 * outW + x1) * 4;
+        const w00 = (1 - wx) * (1 - wy);
+        const w10 = wx * (1 - wy);
+        const w01 = (1 - wx) * wy;
+        const w11 = wx * wy;
+        const ar = a[p00] * w00 + a[p10] * w10 + a[p01] * w01 + a[p11] * w11;
+        const ag = a[p00 + 1] * w00 + a[p10 + 1] * w10 + a[p01 + 1] * w01 + a[p11 + 1] * w11;
+        const ab = a[p00 + 2] * w00 + a[p10 + 2] * w10 + a[p01 + 2] * w01 + a[p11 + 2] * w11;
+        const aa = a[p00 + 3] * w00 + a[p10 + 3] * w10 + a[p01 + 3] * w01 + a[p11 + 3] * w11;
 
-        const aA = _sA[3] / 255;
-        const aB = _sB[3] / 255;
-        const alpha = aA * wa + aB * wb;
+        fx = x + back * dx;
+        fy = y + back * dy;
+        if (fx < 0) fx = 0; else if (fx > maxW) fx = maxW;
+        if (fy < 0) fy = 0; else if (fy > maxH) fy = maxH;
+        x0 = fx | 0;
+        y0 = fy | 0;
+        x1 = x0 + 1 < outW ? x0 + 1 : x0;
+        y1 = y0 + 1 < outH ? y0 + 1 : y0;
+        const qx = fx - x0;
+        const qy = fy - y0;
+        const q00 = (y0 * outW + x0) * 4;
+        const q10 = (y0 * outW + x1) * 4;
+        const q01 = (y1 * outW + x0) * 4;
+        const q11 = (y1 * outW + x1) * 4;
+        const v00 = (1 - qx) * (1 - qy);
+        const v10 = qx * (1 - qy);
+        const v01 = (1 - qx) * qy;
+        const v11 = qx * qy;
+        const br = b[q00] * v00 + b[q10] * v10 + b[q01] * v01 + b[q11] * v11;
+        const bg = b[q00 + 1] * v00 + b[q10 + 1] * v10 + b[q01 + 1] * v01 + b[q11 + 1] * v11;
+        const bb = b[q00 + 2] * v00 + b[q10 + 2] * v10 + b[q01 + 2] * v01 + b[q11 + 2] * v11;
+        const ba = b[q00 + 3] * v00 + b[q10 + 3] * v10 + b[q01 + 3] * v01 + b[q11 + 3] * v11;
 
-        const i = (y * outW + x) * 4;
+        const A = aa * INV255;
+        const B = ba * INV255;
+        const alpha = A * wa + B * wb;
+
+        const i = rowBase + x * 4;
         if (alpha <= 0.004) {
           out[i] = 0; out[i + 1] = 0; out[i + 2] = 0; out[i + 3] = 0;
           continue;
         }
         const inv = 1 / alpha;
-        out[i] = (_sA[0] * aA * wa + _sB[0] * aB * wb) * inv;
-        out[i + 1] = (_sA[1] * aA * wa + _sB[1] * aB * wb) * inv;
-        out[i + 2] = (_sA[2] * aA * wa + _sB[2] * aB * wb) * inv;
+        out[i] = (ar * A * wa + br * B * wb) * inv;
+        out[i + 1] = (ag * A * wa + bg * B * wb) * inv;
+        out[i + 2] = (ab * A * wa + bb * B * wb) * inv;
         out[i + 3] = alpha * 255;
       }
     }
