@@ -934,8 +934,6 @@ const DONKEY_RUNNER = {
     this.donkey.stumbling = false;
     this.donkey.stumbleTimer = 0;
     this.donkey.stumbleWobble = 0;
-    // Initialize stumble trigger with a grace period (5-8 seconds = 3000-4800 frames at 60fps)
-    this.donkey.stumbleNextTrigger = this.frameCount + this.randomFrameRange(3000, 4800);
 
     this.speed = this.INITIAL_SPEED;
     this.score = 0;
@@ -961,6 +959,14 @@ const DONKEY_RUNNER = {
     this.particles = [];
     this.dayNightPhase = 0;
     this.frameCount = 0;
+    // Initialize stumble trigger AFTER frameCount resets, with a grace period
+    // (50-80 seconds = 3000-4800 frames at 60fps). Must come after the reset —
+    // using the old frameCount made post-game-over runs inherit a trigger point
+    // thousands of frames out, so stumbles effectively never happened again.
+    this.donkey.stumbleNextTrigger = this.frameCount + this.randomFrameRange(3000, 4800);
+    // Record-breaking state must not leak into a fresh run (closing the panel
+    // mid-record-break previously left it true for the next game).
+    this.recordBreaking = false;
     this.nearMissActive = false;
     this.lastFrameTime = 0; // Reset so first frame after restart gets default deltaTime
 
@@ -1113,7 +1119,11 @@ const DONKEY_RUNNER = {
     // Check if player just broke their own record — triggers "uncharted territory" state
     if (this.score > this.highScore && !this.recordBreaking) {
       this.recordBreaking = true;
-      this.resetLuckMeter(); // Reset to 0% — no more passive recharge
+      // Per spec (donkey-gameplay.md, "Record-Breaking Impact"): the meter stays
+      // STATIC — only passive recharge halts (gated in update()). Do NOT zero the
+      // meter here; confiscating luck made every double-jump fail for the rest of
+      // the run (and, for a first-time player with highScore 0, for the entire
+      // first run, since the record breaks within seconds).
       this.shakeLuckMeter(); // Visual feedback: shake the meter
       this.showSnarkyMessage('record-break');
     }
