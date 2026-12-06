@@ -27,8 +27,11 @@ const RADAR_LAYERS = {
 const RADAR_DEFAULT_OVERLAY = 'qcd-composite'; // Default: QCD Composite Reflectivity
 
 // ===== GetCapabilities cache key =====
+// GetCapabilities describes the WMS SERVER's layers — it is location-independent.
+// Key it globally (legacy keys embedded lat/lon and caused a re-fetch on every
+// coordinate change); old per-location entries are cleaned up in pruneRadarCache().
 function getCapabilitiesCacheKey(lat, lon) {
-  return `hasw_radar_capabilities_${lat.toFixed(4)}_${lon.toFixed(4)}`;
+  return 'hasw_radar_capabilities';
 }
 
 function lonToX(lon) {
@@ -222,7 +225,54 @@ function cacheRadarOverlay(lat, lon, layer, dataUrl) {
   try {
     const key = getRadarOverlayCacheKey(lat, lon, layer);
     localStorage.setItem(key, JSON.stringify({ dataUrl, timestamp: Date.now() }));
+    pruneRadarCache();
   } catch {}
+}
+
+// ===== RADAR CACHE PRUNING =====
+// Radar images are large base64 data URLs (512x512 PNGs). Without a cap they
+// accumulate per layer/location and can exhaust the ~5MB localStorage quota.
+// Keep the newest RADAR_OVERLAY_CACHE_MAX overlay images; also drop legacy
+// per-location GetCapabilities entries (the key is now global).
+const RADAR_OVERLAY_CACHE_MAX = 8;
+
+function pruneRadarCache() {
+  try {
+    const overlays = [];
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      if (key.startsWith('hasw_radar_capabilities_')) {
+        toRemove.push(key); // legacy per-location caps entries
+      } else if (key.startsWith('hasw_radar_overlay_')) {
+        let ts = 0;
+        try { ts = JSON.parse(localStorage.getItem(key)).timestamp || 0; } catch {}
+        overlays.push({ key, ts });
+      }
+    }
+    toRemove.forEach(k => localStorage.removeItem(k));
+    overlays.sort((a, b) => b.ts - a.ts);
+    for (let i = RADAR_OVERLAY_CACHE_MAX; i < overlays.length; i++) {
+      localStorage.removeItem(overlays[i].key);
+    }
+  } catch { /* storage access issues — ignore */ }
+}
+
+// Clear all radar image/capabilities caches (user preference key
+// 'hasw_radar_overlay' — the selected overlay — is preserved).
+// Used by the manual refresh button so ⟳ truly re-fetches radar tiles.
+function clearRadarCaches() {
+  try {
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      if (key === 'hasw_radar_overlay') continue; // user preference — keep
+      if (key.startsWith('hasw_radar_')) toRemove.push(key);
+    }
+    toRemove.forEach(k => localStorage.removeItem(k));
+  } catch { /* ignore */ }
 }
 
 // Legacy: keep fetchCurrentRadarImage for backward compat — uses 'base' layer
@@ -234,5 +284,6 @@ async function fetchCurrentRadarImage(lat, lon) {
 window.fetchRadarImageForOverlay = fetchRadarImageForOverlay;
 window.fetchAvailableRadarLayers = fetchAvailableRadarLayers;
 window.fetchCurrentRadarImage = fetchCurrentRadarImage;
+window.clearRadarCaches = clearRadarCaches;
 window.RADAR_LAYERS = RADAR_LAYERS;
 window.RADAR_DEFAULT_OVERLAY = RADAR_DEFAULT_OVERLAY;
