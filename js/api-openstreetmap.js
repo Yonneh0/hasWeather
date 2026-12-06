@@ -17,6 +17,23 @@ const NOMINATIM_WIDE_LIMIT = 50;
 // ===== BEARING =====
 const BEARING_WRAP_AROUND = 180;
 
+// ===== RATE LIMITING =====
+// Nominatim's usage policy allows a maximum of 1 request/second. findNearbyCities
+// can issue two sequential queries (close viewbox, then wide viewbox), so enforce
+// a minimum interval between any two Nominatim requests.
+const NOMINATIM_MIN_INTERVAL_MS = 1100;
+const _nominatimLimiter = {
+  lastRequestTime: 0,
+  async waitForSlot() {
+    const now = Date.now();
+    const waitMs = this.lastRequestTime + NOMINATIM_MIN_INTERVAL_MS - now;
+    if (waitMs > 0) {
+      await new Promise(r => setTimeout(r, waitMs));
+    }
+    this.lastRequestTime = Date.now();
+  },
+};
+
 // ===== DEDUPLICATION =====
 const DEDUP_COORD_TOLERANCE = 0.01;
 const BOUNDARY_RANK_THRESHOLD = 4;
@@ -50,12 +67,15 @@ async function findNearbyCities(lat, lon) {
   let url = `${NOMINATIM}?q=city&format=jsonv2&viewbox=${viewbox}&bounded=1&limit=${NOMINATIM_CLOSE_LIMIT}&addressdetails=1`;
 
   let results;
+  let fetchFailed = false;
   try {
+    await _nominatimLimiter.waitForSlot();
     const resp = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } });
     if (!resp.ok) throw new Error(`Nominatim ${resp.status}`);
     results = await resp.json();
   } catch {
     results = [];
+    fetchFailed = true;
   }
 
   // Filter: keep only towns/cities/villages/hamlets/localities, reject boundary/fuel/street/country
@@ -76,10 +96,14 @@ async function findNearbyCities(lat, lon) {
     });
   }
 
-  if (results.length < _maxCities) {
+  // Only widen the search if the close query actually succeeded — if it errored,
+  // a second immediate request would just hammer a failing service (and burn
+  // the 1 req/s Nominatim budget for nothing).
+  if (results.length < _maxCities && !fetchFailed) {
     viewbox = scaleViewbox(lat, lon, NOMINATIM_WIDE_RADIUS);
     url = `${NOMINATIM}?q=city&format=jsonv2&viewbox=${viewbox}&bounded=1&limit=${NOMINATIM_WIDE_LIMIT}&addressdetails=1`;
     try {
+      await _nominatimLimiter.waitForSlot();
       const resp = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } });
       if (resp.ok) {
         const extra = await resp.json();
@@ -114,11 +138,18 @@ async function findNearbyCities(lat, lon) {
         });
       }
     } catch {
-      // silently ignore
+      fetchFailed = true; // silently ignore — but mark so we don't negative-cache a network failure
     }
   }
 
   if (results.length === 0) {
+    // Negative-cache genuine empty results (e.g. mid-ocean) so repeated
+    // loads don't re-query Nominatim. Network failures are NOT cached.
+    if (!fetchFailed) {
+      _nearbyCache = [];
+      _nearbyCacheTime = Date.now();
+      DataCache.set(cacheKey, [], 'nearby');
+    }
     if (_maxCities > 0) showLocationPrompt();
     return [];
   }
