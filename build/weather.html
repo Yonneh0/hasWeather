@@ -3185,7 +3185,9 @@ const DataCache = {
 
   // Invalidate a specific cache key by type
   invalidate(key) {
-    localStorage.removeItem(`hasw_cache_${key}`);
+    try {
+      localStorage.removeItem(`hasw_cache_${key}`);
+    } catch { /* storage unavailable — nothing to invalidate */ }
   },
 
   // True if at least one unexpired entry of the given type exists.
@@ -3415,12 +3417,19 @@ async function validateIpLocation() {
     const ipLat = parseFloat(data.loc?.split(',')[0] ?? data.lat);
     const ipLon = parseFloat(data.loc?.split(',')[1] ?? data.lon);
 
+    // Unparseable coordinates (error JSON, captive-portal hijack): treat as
+    // "no change" instead of churning a full location reset every tick.
+    if (!Number.isFinite(ipLat) || !Number.isFinite(ipLon)) {
+      console.warn('[Location] Unparseable coordinates from ipinfo — keeping cached location');
+      return false;
+    }
+
     console.log(`[Location] Current IP: ${data.ip}, lat/lon: (${ipLat.toFixed(2)}, ${ipLon.toFixed(2)})`);
 
     // Check if the IP has changed (ipinfo returns the IP address)
     const cachedIPAddr = DataCache.get('ip_address', 'ipAddress');
     const currentIP = data.ip;
-    if (cachedIPAddr && cachedIPAddr !== currentIP) {
+    if (cachedIPAddr && currentIP && cachedIPAddr !== currentIP) {
       console.log(`[Location] ⚠️ IP changed: ${cachedIPAddr} → ${currentIP}`);
       return true;
     }
@@ -3981,45 +3990,50 @@ async function refresh() {
     btn.disabled = true;
   }
 
-  // Stop existing background timers before re-fetching
-  stopBackgroundRefresh();
+  // finally: never leave isLoading stuck true (it would disable the refresh
+  // button AND make the background-refresh interval skip every tick forever)
+  // or the button spinning if run() throws.
+  try {
+    // Stop existing background timers before re-fetching
+    stopBackgroundRefresh();
 
-  // Explicit user refresh = "give me fresh data now". Drop ALL cached API
-  // data (weather, AQI, NWS, geocoding, IP/geolocation, radar images) so
-  // run() genuinely re-fetches instead of serving localStorage hits.
-  // User preferences live under unrelated keys (hasw_radar_overlay choice,
-  // hasW_donkeyHighScore, donkeySoundEnabled) and survive.
-  // Rate limiters (NWS 1 req/s, AQI 1 req/s, Nominatim 1 req/s) keep the
-  // resulting burst within API policy.
-  // Snapshot first: if the re-fetch ends up with nothing (e.g. the user just
-  // went offline), restore the previous cache instead of an empty grid.
-  const cacheBackup = DataCache.snapshotAll();
-  const radarBackup = (typeof clearRadarCaches === 'function') ? clearRadarCaches() : new Map();
-  // The radar ring buffer holds decoded frames, not cache entries, so dropping
-  // localStorage does not drop those — tell the player to start over.
-  if (window.RadarPlayer && typeof window.RadarPlayer.reset === 'function') {
-    window.RadarPlayer.reset();
-  }
-  DataCache.invalidateAll();
-  _nearbyCache = null;
-  _nearbyCacheTime = 0;
-
-  await run();
-
-  if (weatherData.length === 0 && cacheBackup.size > 0) {
-    console.warn('[Refresh] Re-fetch produced no data — restoring previous cache');
-    DataCache.restoreAll(cacheBackup);
-    for (const [k, v] of radarBackup) {
-      try { localStorage.setItem(k, v); } catch { /* ignore */ }
+    // Explicit user refresh = "give me fresh data now". Drop ALL cached API
+    // data (weather, AQI, NWS, geocoding, IP/geolocation, radar images) so
+    // run() genuinely re-fetches instead of serving localStorage hits.
+    // User preferences live under unrelated keys (hasw_radar_overlay choice,
+    // hasW_donkeyHighScore, donkeySoundEnabled) and survive.
+    // Rate limiters (NWS 1 req/s, AQI 1 req/s, Nominatim 1 req/s) keep the
+    // resulting burst within API policy.
+    // Snapshot first: if the re-fetch ends up with nothing (e.g. the user just
+    // went offline), restore the previous cache instead of an empty grid.
+    const cacheBackup = DataCache.snapshotAll();
+    const radarBackup = (typeof clearRadarCaches === 'function') ? clearRadarCaches() : new Map();
+    // The radar ring buffer holds decoded frames, not cache entries, so dropping
+    // localStorage does not drop those — tell the player to start over.
+    if (window.RadarPlayer && typeof window.RadarPlayer.reset === 'function') {
+      window.RadarPlayer.reset();
     }
-    await run(true);
-  }
+    DataCache.invalidateAll();
+    _nearbyCache = null;
+    _nearbyCacheTime = 0;
 
-  if (btn) {
-    btn.classList.remove('spinning');
-    btn.disabled = false;
+    await run();
+
+    if (weatherData.length === 0 && cacheBackup.size > 0) {
+      console.warn('[Refresh] Re-fetch produced no data — restoring previous cache');
+      DataCache.restoreAll(cacheBackup);
+      for (const [k, v] of radarBackup) {
+        try { localStorage.setItem(k, v); } catch { /* ignore */ }
+      }
+      await run(true);
+    }
+  } finally {
+    if (btn) {
+      btn.classList.remove('spinning');
+      btn.disabled = false;
+    }
+    isLoading = false;
   }
-  isLoading = false;
 }
 
 </script>
@@ -12720,7 +12734,8 @@ function loadRadarOverlaySelect(lat, lon) {
   if (!sel) return;
 
   // Restore from localStorage
-  const stored = localStorage.getItem('hasw_radar_overlay');
+  let stored = null;
+  try { stored = localStorage.getItem('hasw_radar_overlay'); } catch { /* storage unavailable */ }
   if (stored && stored !== 'null') {
     _selectedRadarOverlay = stored;
   } else {
@@ -12768,7 +12783,9 @@ function applyRadarOverlaySelection(lat, lon) {
   if (!sel) return;
 
   _selectedRadarOverlay = sel.value;
-  localStorage.setItem('hasw_radar_overlay', _selectedRadarOverlay);
+  // Never let a storage failure (private mode, quota) kill the handler — the
+  // selection still applies for this session even if it can't be persisted.
+  try { localStorage.setItem('hasw_radar_overlay', _selectedRadarOverlay); } catch { /* non-fatal */ }
 
   // First time the user touches the combo box: pull the server's layer list
   // (cached 50 min) so non-built-in layers become selectable.
@@ -12801,7 +12818,10 @@ async function _loadDiscoveredRadarLayers(sel, lat, lon) {
         RADAR_LAYERS[key] = { wmsLayer: layer.name, label: layer.label };
       }
 
-      if (key && !sel.querySelector(`option[value="${key}"]`)) {
+      // Compare against enumerated options rather than interpolating a
+      // server-derived layer name into a CSS selector (a quote in the name
+      // would make the selector invalid and abort the whole layer list).
+      if (key && !Array.from(sel.options).some(o => o.value === key)) {
         const opt = document.createElement('option');
         opt.value = key;
         opt.textContent = layer.label;
@@ -13134,7 +13154,6 @@ window.addEventListener('beforeunload', () => {
   stopAllLocationRefresh();
   stopBackgroundRefresh();
 });
-
 
 </script>
 </body>
