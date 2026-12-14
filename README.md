@@ -9,10 +9,10 @@ A completely self-contained single-file weather app that uses public sources, wi
 ## Features
 
 - Multiple city monitoring in a responsive grid layout (up to 6 cities — `MAX_CITIES` in `js/constants.js`)
-- Dual data source architecture: Open-Meteo as base for all cities, NWS as supplemental where available (enhanced mode)
+- Dual data source architecture: Open-Meteo as base for all cities, NWS as supplemental overlay where available
 - Weather data from Open-Meteo API (temperature, humidity, wind, precipitation, UV index, visibility, surface pressure, air quality, 24-hour hourly forecast) + NWS API (current conditions, hourly forecast)
-- Radar imagery from NOAA/NCEP GeoServer WMS — selectable overlay layers (default: QCD Composite Reflectivity) displayed as a page background with white-to-transparent processing
-- **Radar Marker Toggle** — Click the 👁 button (next to the radar overlay selector) to switch between city cards and small map markers overlaid on the radar image. City cards animate outward from their positions while markers fade in at their exact geographic locations. Markers are pixel-perfect, centered on the user's location, and positioned using percentage-based coordinates within a 512×512 container scaled to match the background image. City names and distances are always visible on markers; hover reveals additional info. Background weather updates continue uninterrupted in either view.
+- Radar imagery from NOAA/NCEP GeoServer WMS — selectable overlay layers (default: QCD Composite Reflectivity) displayed as a page background; frames are requested with `TRANSPARENT=TRUE` for real alpha (with a white-key fallback for proxies that strip it)
+- **Radar Marker Toggle** — Click the 👁 button (next to the radar overlay selector) to switch between city cards and small map markers overlaid on the radar image. City cards animate outward from their positions while markers fade in at their exact geographic locations. Markers are pixel-perfect, centered on the user's location, and positioned using percentage-based coordinates within a 512×512 container scaled to match the background image. City names are always visible on markers; hovering reveals each city's distance. Background weather updates continue uninterrupted in either view.
 - localStorage-based caching with configurable TTLs per data type (15 min for weather/AQI/nearby, 24h for IP location) and LRU eviction (default: 500 entries per type)
 - Nearby city discovery via Nominatim with bearing-based diversity selection (automatic display of up to 6 nearest cities, search-radius expansion when results are short)
 - °F/°C unit toggle with debouncing
@@ -21,14 +21,14 @@ A completely self-contained single-file weather app that uses public sources, wi
 - Automatic API retry with exponential backoff for network resilience (Open-Meteo: 3 retries, 1s/2s/4s; NWS rate-limit responses: 2s/4s/8s)
 - Automatic geolocation via browser Geolocation API, falling back to ipinfo.io IP-based lookup
 - Wind compass display with directional arrows
-- Day/night aware UI theming (dynamic city backgrounds based on current weather code)
+- Dynamic city card backgrounds keyed to the current weather code (WMO gradient table)
 - Debug location quick-select dropdown for common test locations
 - Particle canvas background animation
 - Network outage detection on initial load with comical animated error panel, progress bar, and auto-retry cycle
 - **Local Sensor Bar** — Real-time local weather station data display (temperature, feels-like, dewpoint, wind speed/gust/direction, humidity, pressure, GPS coordinates, UV index, visibility, rainfall, solar radiation, soil moisture) with auto-refresh and TTL expiry
 - **Ghost Chart Overlay** — When NWS data is available, parallel NWS data shown as blue-tinted ghost elements: ghost temperature, ghost weather icon, ghost details grid values, ghost hourly forecast, and ghost merged chart canvas
-- **Cross-source Data Model** — Three states: `open-meteo` (OM-only), `nws` (NWS-only), `enhanced` (OM base + NWS supplemental). Field-level merging where missing OM fields are filled from NWS cache and vice versa
-- **Donkey Runner Minigame** — Chrome dinosaur-style endless runner with extensive features: animated donkey character, backflip on rare jumps, double-jump with fart sound effect, stumble mechanic (donkey trips for 2 seconds), property damage bonus (+100 points when knocking obstacles while stumbling), near-miss detection (+50 points), snarky message system (50+ messages across 20 event types), procedural sound effects (jump, double-jump/fart, game over, milestone, near-miss, land, ceiling), day/night cycle, air-based obstacles (jet, falling rock, drone), obstacle count tracking on game over screen with SVG icons, post-game stats breakdown (run time, air time, jump stats), corner stat blocks, sound toggle with localStorage persistence
+- **Cross-source Data Model** — Open-Meteo is always the base source; NWS data is attached per city where coverage exists and rendered as the ghost overlay. Field-level merging where missing OM fields are filled from NWS cache and vice versa
+- **Donkey Runner Minigame** — Chrome dinosaur-style endless runner with extensive features: animated donkey character, backflip on rare jumps, double-jump with fart sound effect, stumble mechanic (donkey trips for 2 seconds), property damage bonus (+100 points when knocking obstacles while stumbling), near-miss detection (+50 points), snarky message system (45 messages across 19 event types), procedural sound effects (jump, double-jump/fart, game over, milestone, near-miss, land, ceiling), day/night cycle, air-based obstacles (jet, falling rock, drone), obstacle count tracking on game over screen with SVG icons, post-game stats breakdown (run time, air time, jump stats), corner stat blocks, sound toggle with localStorage persistence
 - **Donkey Runner cheat system** — four toggleable cheats via the "Donkey Cheats" button (god mode, luck floor at 25%, no dumb-luck score penalty, unlimited double-jump); state persists in localStorage (`donkey_cheats`)
 - **About Panel** — Click the `?` button in the header to open a floating VT100-terminal-styled panel with green-on-black CRT styling, scanline effects, and flicker animation. The panel renders the full README.md content (headings, lists, tables, code blocks) parsed at build time by `build.js`, so it works perfectly from `file:///` with zero fetch/XHR/CORS. Styled to match the Donkey Runner game panel aesthetic with a close button.
 - Zero external dependencies — pure vanilla HTML/CSS/JS
@@ -101,16 +101,16 @@ After writing, `build.js` automatically git-commits the `build/` output (if a gi
 - **card-components.css** — card display components (city card, hourly forecast, canvas charts)
 - **donkey-runner.css** — minigame panel styling & animations (see **Donkey Runner Minigame** feature)
 - **interactive.css** — interactive elements (SVG weather icons, network outage panel)
-- **layout.css** — core layout & structural styles (header, city grid, modal, loading, text glow)
+- **layout.css** — core layout & structural styles (header, city grid, radar controls, text glow)
 - **main.css** — entry point (imports all modular CSS)
 
 ### js/ (loaded in this order by index.html — order matters)
 
-- **api-nws.js** — NWS API client: gridpoint current conditions + hourly forecast, snowfall/ice accumulation parsing, sky cover, cross-source lookup with rate limiting and exponential backoff on 429/400. Observation-station / latest-observation / zone-alert / zone-forecast fetchers are implemented (Steps 5–8) but not yet wired into the UI.
+- **api-nws.js** — NWS API client: gridpoint current conditions + hourly forecast, cross-source lookup with rate limiting and exponential backoff on 429/400. Observation-station / latest-observation / zone-alert / zone-forecast fetchers are implemented (Steps 5–8) but not yet wired into the UI.
 - **api-openmeteo.js** — Open-Meteo weather/AQI client: consolidated cache keys, batched multi-city fetching, request deduplication, and cross-source NWS fallback.
 - **api-openstreetmap.js** — Nominatim/OSM nearby city discovery with bearing-based diversity selection.
-- **api-radar.js** — NOAA/NCEP GeoServer WMS radar client: multi-overlay fetch with per-layer localStorage caching, GetCapabilities layer discovery, white-to-transparent processing.
-- **cache.js** — DataCache: localStorage caching with configurable TTLs per type and LRU eviction, NWS toggle state persistence.
+- **api-radar.js** — NOAA/NCEP GeoServer WMS radar client: frame-addressable image fetches with a byte-budgeted localStorage cache, GetCapabilities layer discovery, timeline polling support.
+- **cache.js** — DataCache: localStorage caching with configurable TTLs per type and LRU eviction.
 - **charts.js** — Canvas chart rendering (merged chart, combined chart, ghost NWS overlay charts — see **Ghost Chart Overlay** feature).
 - **constants.js** — shared constants (WMO codes & gradients).
 - **donkey-runner.js** — Donkey Runner minigame engine (see **Donkey Runner Minigame** feature for details).
@@ -118,18 +118,11 @@ After writing, `build.js` automatically git-commits the `build/` output (if a gi
 - **local-sensor.js** — Local Sensor Bar data display and configuration (see **Local Sensor Bar** feature).
 - **main.js** — entry point (app initialization, radar marker toggle, game toggle — see **Radar Marker Toggle** and **Donkey Runner Minigame** features).
 - **network-monitor.js** — network outage detection, animated error panel, auto-retry.
-- **render.js** — DOM rendering (incremental OM/NWS updates, ghost NWS overlay — see **Ghost Chart Overlay** feature).
+- **radar-image.js** — radar tile post-processing: majority-filter denoise, gradient-gated edge anti-aliasing, optional unsharp mask, white-background keying (see **Radar** features).
+- **radar-motion.js** — DOM-free radar motion numerics: intensity field, Horn–Schunck dense flow, flow blurring, motion-compensated frame warping (exported for Node testing).
+- **radar-player.js** — radar animation engine: WMS timeline polling, frame ring buffer, off-loop flow solving, adaptive-FPS render loop.
+- **render.js** — DOM rendering (city cards, placeholder cards, ghost NWS overlay elements — see **Ghost Chart Overlay** feature).
 - **utils.js** — utility functions (unit conversion, haversine, bearing, wind compass, AQI labeling, day/night check, IP-based location, background refresh, unit toggle, location validation with TTL-based expiry).
-
-### rag-docs/ — reference documentation for external APIs (not bundled into builds)
-
-- **MET_Norway-api.md** — documentation for the MET Norway API
-- **WeatherGov-Radar-API.md** — documentation for the Weather.gov radar endpoints (WMS, metadata)
-- **air-quality-api.md** — documentation for the air-quality endpoint
-- **alternate-weather-apis.md** — list of alternative weather APIs
-- **geocoding-api.md** — documentation for the geocoding endpoint (reference only — the app uses Nominatim)
-- **weather-forecast-api.md** — documentation for the weather forecast endpoint
-- **weather.gov-api.md** — documentation for the NWS API endpoint
 
 ### Root
 
@@ -171,7 +164,7 @@ All API responses are cached in `localStorage` with type-specific TTLs and LRU e
 | NWS Observation †| 5 min     | `hasw_cache_nws_obs_STATION_ID`      |
 | NWS Alerts †     | 2 min     | `hasw_cache_nws_alerts_ZONE_ID`      |
 | NWS Zone Forecast †| 10 min  | `hasw_cache_nws_zoneforecast_ZONE`   |
-| Radar image      | 5 min     | `hasw_radar_overlay_{layer}_{lat}_{lon}` |
+| Radar image      | 6 min fresh / 30 min storage | `hasw_radar2_{size}_{layer}_{lat}_{lon}` |
 | WMS capabilities | 50 min    | `hasw_radar_capabilities`            |
 
 † Fetchers are implemented (`js/api-nws.js` Steps 5–8) but not yet wired into the UI — these cache types are provisioned for that future work.
@@ -182,19 +175,18 @@ All API responses are cached in `localStorage` with type-specific TTLs and LRU e
 
 - **Page refresh is a no-op when cache is fresh.** If localStorage holds an unexpired user location (geolocation or IP), the nearby-cities list for it, and at least one weather/AQI entry, the app skips the connectivity probe and renders entirely from cache — zero API calls until entries pass their TTL.
 - **Per-source freshness.** Every fetch path checks the cache first and only re-requests entries whose TTL has expired. Background refresh ticks re-run the same cache-aware pipeline; they never bulk-invalidate still-fresh data.
-- **Manual ⟳ refresh is explicit.** The header refresh button clears all cached API data (weather/AQI, NWS, nearby cities, IP location, radar images) so it genuinely re-fetches. User preferences (unit, radar overlay choice, NWS toggles, game high score) are preserved.
+- **Manual ⟳ refresh is explicit.** The header refresh button clears all cached API data (weather/AQI, NWS, nearby cities, IP location, radar images) so it genuinely re-fetches. User preferences (radar overlay choice, game high score, sound setting) are preserved.
 - **Connectivity probes are non-metered.** Reachability checks use Google's favicon and Apple's captive-portal detector (opaque `no-cors` requests) — never a data API — and are skipped entirely when a fresh cache snapshot exists.
 - **Rate limits honored.** NWS: 1 req/s with burst of 3, exponential backoff on 429/400 (weather.gov signals rate-limit exhaustion with HTTP 400). Open-Meteo AQI: 1 req/s with burst of 3, 429 backoff. Nominatim: ≥1.1 s between requests (OSM usage policy: max 1 req/s). Open-Meteo forecast requests are batched into one call per refresh cycle. Empty Nominatim results are negatively cached (15 min) so remote areas don't re-query on every load.
 
 ### Cross-Source Data Model
 
-The app uses a dual-source architecture: Open-Meteo is always the base for all cities, while NWS data is fetched where available as supplemental enhancement. The `source` field on each city's data indicates its effective source:
+Open-Meteo is always the base source for every city. NWS data is fetched where coverage exists and attached to the city as supplemental data, rendered as the ghost overlay. The `source` field on each city's data records which service supplied the primary weather payload:
 
 | Source Value   | Meaning                                          |
 |--------------|--------------------------------------------------|
-| `'open-meteo'` | OM-only city (outside NWS coverage or no NWS data) |
-| `'nws'`        | NWS-only city (NWS coverage but no OM data)     |
-| `'enhanced'`   | OM base + NWS supplemental (merged data)        |
+| `'open-meteo'` | Open-Meteo supplied the weather payload (the normal case) |
+| `'nws'`        | Open-Meteo was unreachable and the city was served from cached NWS data |
 
 When cross-sourcing, the app checks both source caches for missing fields. For example, if NWS doesn't provide UV index or visibility, those fields are filled from OM cache. Cross-source lookups check both the consolidated `weatherAqi` key and legacy `weather` key for OM data.
 
@@ -231,29 +223,24 @@ Additional layers may be discovered via WMS GetCapabilities and added to the com
 
 ### Radar Cache Architecture
 
-Each radar overlay is cached independently in `localStorage` with a 5-minute TTL. The cache key pattern is `hasw_radar_overlay_{layerName}_{lat}_{lon}`. The cache is pruned on every write to keep at most 8 overlay images (each is a 512×512 PNG data URL), protecting the ~5 MB localStorage quota. GetCapabilities metadata is cached globally under `hasw_radar_capabilities` (it describes the WMS server, not a location) for up to 50 minutes and is only fetched when the user first interacts with the overlay combo box — never on page load.
+Each radar frame is cached in `localStorage` under `hasw_radar2_{renderSize}_{layer}_{lat}_{lon}` — the render size is part of the key, so bumping `RADAR_RENDER_SIZE` invalidates every stored frame instead of serving old-resolution pixels under a new key. Frames are requested as 8-bit PNGs (~240 KB at 1024×1024). A cached frame stays "fresh enough to display" for `RADAR_CACHE_TTL` (three source cycles ≈ 6 min); entries are kept up to 30 min (`RADAR_CACHE_STORAGE_TTL`) so a returning visitor still gets an instant paint, marked old and refreshed immediately. Pruning runs on every write: at most `RADAR_OVERLAY_CACHE_MAX` (6) entries and a hard `RADAR_CACHE_BUDGET_BYTES` (2.25 MB) ceiling, oldest-first, protecting the ~5 MB localStorage quota.
 
-Background radar updates use the shortest TTL from all city data (weather, AQI, NWS, and the active radar overlay) to determine the refresh interval — radar images are updated at approximately 80% of their TTL to ensure fresh data. Cached images within their TTL are always served without a network request.
+The radar player polls the WMS `time` dimension on the source's own ~2-minute cadence (plus jitter) and fetches only frames that are actually new — radar is deliberately excluded from the background-refresh TTL calculation, because no app-side interval can make the source produce frames faster than it publishes them. GetCapabilities metadata is cached globally under `hasw_radar_capabilities` (it describes the WMS server, not a location) for up to 50 minutes and is only fetched when the user first interacts with the overlay combo box — never on page load.
 
-### NWS Toggle State Persistence
-
-The app persists per-city NWS toggle state in localStorage (`hasW_nwsActive`) — entries are intentionally NOT cleaned up when cities are removed, preserving user preference across removal/re-addition. This has negligible storage impact (~30 bytes per entry).
-
-Additional `localStorage` keys used by the app:
+### localStorage Keys
 
 | Key                       | Purpose                                            |
 |---------------------------|----------------------------------------------------|
 | `hasw_cache_*`            | Cached API responses (see Caching above)           |
 | `hasw_lru_*`              | Per-type LRU key lists (eviction bookkeeping)      |
-| `hasW_nwsActive`          | Per-city NWS toggle state (intentionally never cleaned up) |
 | `hasW_donkeyHighScore`    | Donkey Runner minigame high score                  |
 | `donkey_cheats`           | Donkey Runner cheat toggles                        |
 | `donkeySoundEnabled`      | Donkey Runner sound preference                     |
 | `hasw_radar_overlay`      | Currently selected overlay key (e.g. `"qcd-composite"`) |
-| `hasw_radar_overlay_*`    | Cached radar overlay images (5-min TTL, max 8)     |
+| `hasw_radar2_*`           | Cached radar frames (6-min fresh TTL, 30-min storage, max 6 entries / 2.25 MB) |
 | `hasw_radar_capabilities` | WMS GetCapabilities layer metadata (50-min TTL)    |
 
-To clear all cached API data: browser dev tools → Application → Local Storage → remove keys starting with `hasw_cache_` or `hasw_lru_`. User-preference keys (`hasw_radar_overlay`, `hasW_nwsActive`, `hasW_donkeyHighScore`, `donkey_cheats`, `donkeySoundEnabled`) survive and are restored on the next load.
+To clear all cached API data: browser dev tools → Application → Local Storage → remove keys starting with `hasw_cache_` or `hasw_lru_` (the ⟳ refresh button does this for you). User-preference keys (`hasw_radar_overlay`, `hasW_donkeyHighScore`, `donkey_cheats`, `donkeySoundEnabled`) survive and are restored on the next load.
 
 ## Local Sensor Bar
 
@@ -298,7 +285,7 @@ A Chrome dinosaur-style endless runner triggered by network outage or the 🫏 b
 - **Stumble mechanic** — Donkey trips every 30-60 seconds, can't jump during stumble but can knock obstacles aside
 - **Property damage bonus** — +100 points when knocking obstacles while stumbling
 - **Near-miss detection** — +50 points for narrowly dodging tall obstacles
-- **Snarky message system** — 50+ messages across 20 event types (start, jump, double-jump, land, near-miss, property damage, game over, high score, etc.)
+- **Snarky message system** — 45 messages across 19 event types (start, jump, double-jump, land, near-miss, property damage, stumble, backflip, ceiling, dumb luck, record-break, etc.)
 - **Procedural sound effects** — Jump, double-jump/fart, game over, milestone, near-miss, land, ceiling impact sounds
 - **Score milestones** — Flash animation at 1000-point intervals
 - **Day/night cycle** — 60-second cycle affecting background colors and star visibility
@@ -313,16 +300,6 @@ A Chrome dinosaur-style endless runner triggered by network outage or the 🫏 b
 ## License
 
 MIT. (google it yourself <3)
-
-## Docs
-
-- `rag-docs/MET_Norway-api.md` — current information about the MET Norway API
-- `rag-docs/WeatherGov-Radar-API.md` — current information about the Weather.gov radar endpoints (WMS, metadata)
-- `rag-docs/air-quality-api.md` — current information about the air-quality-api
-- `rag-docs/alternate-weather-apis.md` — current information about alternative weather APIs
-- `rag-docs/geocoding-api.md` — current information about the geocoding-api (reference only — not used by this app)
-- `rag-docs/weather-forecast-api.md` — current information about the weather forecast endpoint
-- `rag-docs/weather.gov-api.md` — current information about the NWS API endpoint
 
 ## Aboot
 

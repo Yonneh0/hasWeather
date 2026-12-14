@@ -30,7 +30,6 @@ const DONKEY_RUNNER = {
     width: 40,
     height: 44,
     vy: 0,
-    jumping: false,
     grounded: true,
     wasGrounded: true,  // tracks if donkey was grounded last frame (for landing particles)
     currentJumpCount: 0,  // tracks how many jumps used this jump cycle (0=grounded, 1=first jump, 2=double jump)
@@ -57,7 +56,6 @@ const DONKEY_RUNNER = {
   // Obstacles
   obstacles: [],
   obstacleTimer: 0,
-  baseObstacleInterval: 80,
 
   // Air-based obstacle tracking
   fallingRockX: 0,
@@ -141,9 +139,6 @@ const DONKEY_RUNNER = {
   airTime: 0,
   runTime: 0,
 
-  // Score breakdown
-  nearMissScore: 0,
-
   // DOM elements
   scoreEl: null,
   highScoreEl: null,
@@ -155,12 +150,10 @@ const DONKEY_RUNNER = {
   soundBtnEl: null,
 
   // Input
-  keysDown: {},
   jumpCooldownTimer: 0,
   jumpCooldownDuration: 0.05,
 
   // Game over cooldown to prevent rapid-fire restart glitches
-  gameOverCooldown: false,
   restartCooldown: false,
   gameOverActive: false,
 
@@ -180,14 +173,8 @@ const DONKEY_RUNNER = {
     jump: ["You call that a jump?", "Gravity is optional, apparently"],
     "double-jump": ["Fart power engaged!", "Mid-air desperation activates"],
     land: ["That was graceful", "404: Dignity not found"],
-    "speed-increase": ["Speed boost! Good luck!", "You're not getting faster, just more desperate"],
-    cactus: ["A cactus? Really?", "The simplest obstacle and you still can't dodge it"],
-    rock: ["Rock you are?", "Geology is not your friend"],
-    car: ["A car at this speed? Bold choice", "You're about to become roadkill"],
     "near-miss": ["NEAR MISS! Your survival instincts are... minimal", "That was close! Too close for comfort"],
     "property-damage": ["Property damage! +100 points for destruction", "You broke something! Good job"],
-    "game-over": ["GAME OVER! Your donkey's story ends here", "RIP dignity", "That's not a jump, that's a cry for help"],
-    "high-score": ["NEW HIGH SCORE! Shocking", "You broke your own record! Unbelievable"],
     stumble: ["Stumble time! Good luck recovering", "Your donkey just tripped over its own feet"],
     backflip: ["Backflip! Because regular jumping wasn't enough", "Oh look, a backflip! What a show-off"],
     ceiling: ["CEILING! Your donkey hit the ceiling", "Up up and... OUCH"],
@@ -206,14 +193,14 @@ const DONKEY_RUNNER = {
   messageCooldown: 0,  // cooldown timer
   snarkyMessageEl: null,
 
-  speedLineX: 0,
   speedLines: [],
 
   lastFrameTime: 0,
   dpr: 1,
 
   init() {
-    this.highScore = parseInt(localStorage.getItem('hasW_donkeyHighScore') || '0', 10);
+    const storedHighScore = parseInt(localStorage.getItem('hasW_donkeyHighScore') || '0', 10);
+    this.highScore = Number.isFinite(storedHighScore) && storedHighScore > 0 ? storedHighScore : 0;
 
     // Create game panel
     this.createPanel();
@@ -372,12 +359,6 @@ const DONKEY_RUNNER = {
       this.updateLuckMeterDisplay();
     }
 
-    // High score on start screen
-    const dsHighScoreVal = document.getElementById('ds-highscore-val');
-    if (dsHighScoreVal) {
-      dsHighScoreVal.textContent = String(this.highScore).padStart(5, '0');
-    }
-
     // Sound toggle button — check localStorage for saved preference
     if (this.soundBtnEl) {
       const savedSound = localStorage.getItem('donkeySoundEnabled');
@@ -402,7 +383,7 @@ const DONKEY_RUNNER = {
     // Create speed lines (horizontal lines for high-speed visual effect)
     this.buildSpeedLines();
 
-    // Button handler — close only (minimize removed)
+    // Close button handler
     this.gamePanel.querySelector('.donkey-close-btn').addEventListener('click', () => this.close());
 
     // Canvas click/tap
@@ -469,21 +450,13 @@ const DONKEY_RUNNER = {
   },
 
   bindInput() {
-    // Track which keys are pressed down
     document.addEventListener('keydown', (e) => {
       if (e.code === 'Space' || e.code === 'ArrowUp') {
         if (!this.gamePanel || this.gamePanel.classList.contains('donkey-hidden')) return;
         e.preventDefault();
         // Skip browser auto-repeat events entirely — user must release the key to jump again
         if (e.repeat) return;
-        this.keysDown[e.code] = true;
         this.handleInput();
-      }
-    });
-
-    document.addEventListener('keyup', (e) => {
-      if (e.code === 'Space' || e.code === 'ArrowUp') {
-        this.keysDown[e.code] = false;
       }
     });
   },
@@ -842,7 +815,6 @@ const DONKEY_RUNNER = {
       this.playSound('jump');
       this.totalJumps++;
       this.donkey.vy = this.JUMP_FORCE;
-      this.donkey.jumping = true;
       this.donkey.grounded = false;
       this.donkey.currentJumpCount = 1;
       if (Math.random() < 0.08) {
@@ -908,8 +880,6 @@ const DONKEY_RUNNER = {
   restart() {
     this.gameRunning = true;
     this.gameOverActive = false;
-    this.gameOverCooldown = false;
-    this.keysDown = {};
     if (this.gameOverEl) {
       this.gameOverEl.classList.add('hidden');
     }
@@ -924,7 +894,6 @@ const DONKEY_RUNNER = {
   resetGame() {
     this.donkey.y = this.GROUND_Y - this.donkey.height;
     this.donkey.vy = 0;
-    this.donkey.jumping = false;
     this.donkey.grounded = true;
     this.donkey.wasGrounded = true;
     this.donkey.currentJumpCount = 0;
@@ -946,7 +915,6 @@ const DONKEY_RUNNER = {
     this.ignoredJumps = 0;
     this.airTime = 0;
     this.runTime = 0;
-    this.nearMissScore = 0;
     this.propertyDamageCount = 0;
     this.obstacles = [];
     this.obstacleTimer = 0;
@@ -1233,7 +1201,6 @@ const DONKEY_RUNNER = {
         this.donkey.y = this.GROUND_Y - this.donkey.height;
         this.donkey.vy = 0;
         this.donkey.grounded = true;
-        this.donkey.jumping = false;
         // Reset jump count when landed
         this.donkey.currentJumpCount = 0;
         // Reset backflip when landed
@@ -1786,9 +1753,6 @@ const DONKEY_RUNNER = {
     // Add bonus score
     this.score += 50;
 
-    // Track score breakdown
-    this.nearMissScore += 50;
-
     this.nearMissCount++;
     this.playSound('nearmiss');
 
@@ -1836,9 +1800,7 @@ const DONKEY_RUNNER = {
     messageEl.className = 'donkey-snarky-message'; // reset
     if (eventType === 'near-miss' || eventType === 'milestone') {
       messageEl.classList.add('snarky-green');
-    } else if (eventType === 'game-over') {
-      messageEl.classList.add('snarky-red');
-    } else if (eventType === 'high-score' || eventType === 'dumb-luck' || eventType === 'record-break') {
+    } else if (eventType === 'dumb-luck' || eventType === 'record-break') {
       messageEl.classList.add('snarky-gold');
     } else if (eventType === 'jump' || eventType === 'double-jump' || eventType === 'ignored-jump') {
       messageEl.classList.add('snarky-blue');
@@ -2247,12 +2209,6 @@ const DONKEY_RUNNER = {
     setTimeout(() => {
       this.restartCooldown = false;
     }, 300);
-
-    this.gameOverCooldown = true;
-    setTimeout(() => {
-      this.gameOverCooldown = false;
-      this.keysDown = {};
-    }, 1000);
   },
 
   drawIdle() {

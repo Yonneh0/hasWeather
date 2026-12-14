@@ -28,8 +28,8 @@
 // that would otherwise corrupt the optical-flow solver. Clean first, then
 // measure motion on the cleaned field.
 //
-// Everything numerical here is DOM-free and exported for the Node harnesses in
-// .tmp-radar/; only createFrame() touches the page.
+// Everything numerical here is DOM-free and exported via module.exports for
+// Node-side testing; only createFrame() touches the page.
 
 (function (global) {
   'use strict';

@@ -52,7 +52,7 @@ The loop runs at approximately 60fps. All physics values are multiplied by `(del
 
 ### Speed
 - Starts at **5** (INITIAL_SPEED)
-- Increases by **0.001 per frame** (approximately 60 per second of gameplay)
+- Increases by **0.001 per frame** (≈ 0.06 per second of gameplay)
 - Maximum speed: **12** (MAX_SPEED)
 - Speed affects:
   - Obstacle approach rate
@@ -73,14 +73,14 @@ The loop runs at approximately 60fps. All physics values are multiplied by `(del
 
 #### Cactus-small
 - Width: 12px
-- Height: 35–48px (randomly generated)
+- Height: 25–35px (randomly generated)
 - Weight at base speed: 35% of spawns
 - Weight at high speed (>7): 25%
 - Weight at very high speed (>9): 20%
 
 #### Cactus-large
 - Width: 18px
-- Height: 43–51px (randomly generated)
+- Height: 35–43px (randomly generated)
 - Has side arms with spines for visual flair
 - Weight at base speed: 25% of spawns
 - Weight at high speed (>7): 15%
@@ -98,8 +98,9 @@ The loop runs at approximately 60fps. All physics values are multiplied by `(del
 - Width: 36px
 - Height: 18px
 - Large wide obstacle — must jump over it entirely
-- Only appears at very high speeds (>9)
-- Weight at very high speed (>9): 30% of spawns
+- Weight at base speed: 15% of spawns
+- Weight at high speed (>7): 15%
+- Weight at very high speed (>9): 30% (dominant alongside rocks)
 
 ### Air-Based Obstacles
 
@@ -129,7 +130,7 @@ The loop runs at approximately 60fps. All physics values are multiplied by `(del
 - Height: 12px
 - Moves in a sinusoidal wave pattern (amplitude ~30px, period ~2 seconds)
 - Has spinning propeller arms and a pulsing red light
-- **Always fatal** — even during a stumble
+- Fatal on contact — but unlike jets and falling rocks, it CAN be knocked aside while stumbling
 
 ### Spawn System
 
@@ -148,13 +149,21 @@ At speed 12: ~20 frames between spawns (about 0.33 seconds at 60fps)
 A ±25% random variance is added to the interval, making obstacle spacing feel more natural and less predictable.
 
 #### Weight-Based Type Selection
-Obstacle types are selected using weighted random selection. The weights shift dramatically based on speed:
+Ground obstacle types are selected using weighted random selection. The weights shift dramatically based on speed:
 
-| Speed Range | Cactus-small | Cactus-large | Rock | Car | Jet | Falling Rock | Drone |
-|-------------|-------------|-------------|------|-----|-----|-------------|-------|
-| Base (5)    | 35%         | 25%         | 25%  | —   | —   | 10%         | —     |
-| High (>7)   | 25%         | 15%         | 45%  | —   | 15% | 10%         | —     |
-| Very High (>9)| 20%       | 10%         | 40%  | 30% | 15% | 8%          | 8%    |
+| Speed Range | Cactus-small | Cactus-large | Rock | Car |
+|-------------|-------------|-------------|------|-----|
+| Base (5)    | 35%         | 25%         | 25%  | 15% |
+| High (>7)   | 25%         | 15%         | 45%  | 15% |
+| Very High (>9)| 20%       | 10%         | 40%  | 30% |
+
+Air obstacles spawn independently of the ground-type roll, as a chance per ground-obstacle spawn:
+
+| Air obstacle | Unlocks at | Chance per spawn |
+|--------------|-----------|------------------|
+| Jet          | Speed > 7 | 15% |
+| Falling rock | Speed > 6 | 10% |
+| Drone        | Speed > 8 | 8%  |
 
 ---
 
@@ -218,7 +227,7 @@ Obstacle types are selected using weighted random selection. The weights shift d
 
 **Trigger conditions:**
 - Every 30–60 seconds of gameplay (converted to frames: 1800–3600 frames at 60fps)
-- Randomly scheduled with a grace period (5–8 seconds after game start before first stumble)
+- Randomly scheduled with a grace period (50–80 seconds after game start before the first stumble)
 
 **Visual effects:**
 - Donkey wobbles with a sinusoidal rotation (±0.25 radians)
@@ -229,8 +238,8 @@ Obstacle types are selected using weighted random selection. The weights shift d
 
 **During stumble — obstacle interactions:**
 - **Ground obstacles** (cactus-small, cactus-large, rock, car): Knocked aside for +100 points each, with obstacle-type-specific particle explosions
-- **Air-based obstacles** (jet, falling-rock, drone): Always fatal — cannot knock these away
-- Rolling boulder: Cannot knock this away (treated as falling-rock type)
+- **Jets and falling rocks/rolling boulders**: Always fatal — cannot be knocked aside
+- **Drones**: Knocked aside like a ground obstacle (+100 points) — the one air obstacle that yields to a stumble
 
 ### Backflip
 
@@ -289,15 +298,17 @@ A horizontal green/orange/yellow/red meter at the bottom of the play area showin
 | 75%+        | luck-cap    | Bright green with glow | Full cap — maximum luck |
 
 ### Recharge Rate (per second)
-The recharge rate **decreases over time** since the last luck change:
+The recharge rate **interpolates between breakpoints** based on time since the last luck change:
 
 | Time Since Last Change | Recharge Rate |
 |----------------------|---------------|
-| 0–5 seconds         | 3.0%/sec      |
-| 5–10 seconds        | 2.0%/sec (linear interpolation) |
-| 10–20 seconds       | 1.0%/sec (linear interpolation) |
-| 20–30 seconds       | 0.5%/sec (linear interpolation) |
-| 30+ seconds         | 0.5%/sec (steady state) |
+| 0 seconds            | 0.3%/sec (start) |
+| 5 seconds            | 3.0%/sec (peak) |
+| 10 seconds           | 2.0%/sec |
+| 20 seconds           | 1.0%/sec |
+| 30+ seconds          | 0.5%/sec (steady state) |
+
+Between breakpoints the rate lerps linearly (e.g. 0–5s ramps 0.3 → 3.0%/sec).
 
 **Sub-integer accumulator:** The system tracks fractional recharge amounts internally to avoid losing small increments when the value is below 1% of a full percentage point.
 
@@ -333,7 +344,6 @@ When in record-breaking state, the recharge timer stops and passive recharge hal
 
 ### Near-Miss Bonus
 - **+50 points** per near miss
-- Score breakdown tracked separately (`nearMissScore`)
 
 ### Property Damage Bonus
 - **+100 points** per obstacle knocked aside during stumble
@@ -370,13 +380,13 @@ When in record-breaking state, the recharge timer stops and passive recharge hal
 
 ### Cloud System
 - **4 clouds** with random positions, widths (35–75px), and speeds (0.2–0.8)
-- Move slower at higher game speeds (relative to the ground)
+- Always drift much slower than the ground (parallax); their absolute speed scales with game speed
 - Visible only during daytime phases (alpha based on star alpha)
 
 ### Speed Lines
 - **6 horizontal lines** that appear when speed exceeds 7
 - Lines scroll leftward from their current position
-- Length increases with speed (base 30px + (speed - 7) * 10px)
+- Length increases with speed (base 40px + (speed - 7) * 10px)
 - Opacity varies by line (0.05–0.13)
 
 ---
@@ -419,17 +429,17 @@ When in record-breaking state, the recharge timer stops and passive recharge hal
 ```
 ┌─────────────────────────────────────────┐
 │           [OBSTACLE COUNT TABLE]         │  ← Top center: icons + counts
-│    NEAR MISSES   DISTANCE               │  ← Top-left / Top-right blocks
-│ PROPERTY DAMAGE  MAX SPEED              │  ← (4 items each)
+│    NEAR MISSES   DISTANCE               │  ← Top-left (3 items) / Top-right (2 items)
+│ PROPERTY DAMAGE  MAX SPEED              │
 │  DUMB LUCK                                │
 │                                           │
 │              GAME OVER                    │  ← Center: big red text
 │          [NEW HIGH SCORE BADGE]           │
-│         ── Score breakdown ──             │
 │                                           │
-│    RUN TIME      TOTAL JUMPS            │  ← Bottom-left / Bottom-right blocks
-│ AIR TIME        DOUBLE JUMPS              │  ← (3 items each)
+│    RUN TIME      TOTAL JUMPS            │  ← Bottom-left (3) / Bottom-right (3)
+│ AIR TIME        DOUBLE JUMPS              │
 │ AIR %           IGNORED JUMPS            │
+│      press space or tap to restart       │  ← Restart hint
 └─────────────────────────────────────────┘
 ```
 
@@ -496,11 +506,15 @@ When in record-breaking state, the recharge timer stops and passive recharge hal
 
 ### Obstacle Weight Shifts by Speed
 
-| Speed | Cactus-small | Cactus-large | Rock | Car | Jet | F.Rock | Drone |
-|-------|-------------|-------------|------|-----|-----|--------|-------|
-| 5     | 35%         | 25%         | 25%  | —   | —   | 10%    | —     |
-| 7     | 25%         | 15%         | 45%  | —   | 15% | 10%    | —     |
-| 9     | 20%         | 10%         | 40%  | 30% | 15% | 8%     | 8%    |
+Ground-type weights (per spawn):
+
+| Speed | Cactus-small | Cactus-large | Rock | Car |
+|-------|-------------|-------------|------|-----|
+| 5     | 35%         | 25%         | 25%  | 15% |
+| 7     | 25%         | 15%         | 45%  | 15% |
+| 9     | 20%         | 10%         | 40%  | 30% |
+
+Air-obstacle chance per spawn: jet 15% (speed > 7), falling rock 10% (speed > 6), drone 8% (speed > 8).
 
 ### Key Balance Decisions
 1. **Airborne scoring penalty (10%)** — encourages staying on the ground, making near-misses more valuable for scoring
@@ -510,4 +524,4 @@ When in record-breaking state, the recharge timer stops and passive recharge hal
 5. **Record-breaking state removes passive luck** — pure skill mode, making high-score runs genuinely challenging
 6. **Near-miss cooldown (600ms)** — prevents spamming near-misses on the same obstacle for free score
 7. **Falling rock → rolling boulder sequence** — provides visual warning before the danger arrives, giving the player a moment to react
-8. **Air obstacles are always fatal** — even during stumble, they cannot be knocked aside, ensuring the game doesn't become too easy at high speeds
+8. **Jets and falling rocks are always fatal** — even during stumble they cannot be knocked aside (drones are the exception — they yield to a stumble), keeping high-speed play dangerous without making it hopeless

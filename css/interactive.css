@@ -72,20 +72,6 @@
   50% { transform: translateX(0); }
 }
 
-.weather-icon-animated .icon-bolt {
-  animation: icon-flash 2s ease-in-out infinite;
-}
-
-@keyframes icon-flash {
-  0%, 100% { opacity: 1; }
-  48% { opacity: 1; }
-  50% { opacity: 0.3; }
-  52% { opacity: 1; }
-  70% { opacity: 1; }
-  72% { opacity: 0.4; }
-  74% { opacity: 1; }
-}
-
 /* ===== WIND COMPASS ===== */
 .wind-compass {
   display: inline-flex;
@@ -100,19 +86,6 @@
   width: 20px;
   height: 20px;
   position: relative;
-}
-.wind-compass .compass-dial svg {
-  width: 20px;
-  height: 20px;
-  display: block;
-}
-.wind-compass .compass-needle {
-  transform-origin: 10px 10px;
-  animation: needle-pulse 2s ease-in-out infinite;
-}
-@keyframes needle-pulse {
-  0%, 100% { opacity: 0.8; }
-  50% { opacity: 1; }
 }
 
 /* ===== NETWORK OUTAGE PANEL ===== */
@@ -350,16 +323,6 @@
   border-radius: 2px;
   transition: none;
 }
-
-/* ===== RADAR CARD WRAPPER ===== */
-.radar-card-wrapper {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  padding: 1rem 2rem 2rem;
-}
-
-/* Radar overlay select styles are in layout.css (#radar-overlay-select) */
 
 /* ===== RADAR OVERLAY COMBO BOX ===== */
 .radar-overlay-select {

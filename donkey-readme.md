@@ -31,9 +31,9 @@ Dodge obstacles and survive as long as possible. Score is based on distance trav
 
 | Obstacle | Description | Danger Level |
 |----------|-------------|--------------|
-| Cactus-small | Narrow, ~35-48px tall | Low |
-| Cactus-large | Wider with side arms, ~43-51px tall | Medium |
-| Rock | Small ground obstacle (~20-28px tall) | Medium |
+| Cactus-small | Narrow, ~25-35px tall | Low |
+| Cactus-large | Wider with side arms, ~35-43px tall | Medium |
+| Rock | Small ground obstacle (~12-18px tall, 16-24px wide) | Medium |
 | Car | Large wide obstacle (36x18px) | High |
 
 ## Obstacle Types (Appear at Higher Speeds)

@@ -9,17 +9,10 @@
 //   1. intensity()      alpha-weighted reflectivity, box-downsampled to a
 //                       small solver grid. The expensive part, so it is done
 //                       once per frame and cached on it.
-//   2. estimateGlobal() one robust (u,v) for the whole frame — a scale-and-
-//                       translate fit, reweighted so pixels whose echo changed
-//                       for other reasons (cells growing/decaying) cannot drag
-//                       the answer. This is the signal that actually exists in
-//                       the data: at CONUS tile scale the true inter-frame
-//                       motion is only ~1-3 px, so a global fit is both the
-//                       accurate and the affordable choice.
-//   3. computeFlow()    Horn–Schunck dense flow for the *residual* motion
-//                       (after the global term is removed), which is what
-//                       catches rotation, shear and deformation. Optional:
-//                       the caller can skip it when the residual is noise.
+//   2. computeFlow()    Horn–Schunck dense flow for the echo motion, which
+//                       is what catches rotation, shear and deformation.
+//   3. blurFlow()       one box-blur pass to drop single-cell speckle from
+//                       the solver output before warping.
 //   4. warpPair()       motion-compensated interpolation. Both frames are
 //                       sampled at the intermediate instant and blended, so
 //                       t=0 reproduces A exactly and t=1 reproduces B exactly.
@@ -37,11 +30,6 @@
                           // energy — keeping it relative makes the solver
                           // scale-invariant (see computeFlow)
     maxDisplacement: 0.25, // clamp |flow| to a fraction of the grid
-  };
-
-  const GLOBAL_DEFAULTS = {
-    refits: 3,   // IRLS passes (1 unweighted + 2 robust)
-    huber: 1.35, // robust scale multiplier, mean-absolute-residual based
   };
 
   // ----- intensity -------------------------------------------------------
@@ -113,94 +101,13 @@
     return { gw, gh, n, it, ix, iy };
   }
 
-  // ----- global motion ----------------------------------------------------
-  /**
-   * Single displacement (in grid cells) explaining the whole frame, solved
-   * from the brightness-change equation
-   *     Ix·u + Iy·v + It = 0
-   * aggregated over every pixel, then re-fitted with robust weights so that
-   * pixels whose echo changed for reasons other than motion (growth, decay,
-   * new cells) stop dominating. Returns `explained` — the fraction of the
-   * temporal change the translation accounts for — which the caller uses to
-   * decide whether there is real motion to animate at all.
-   */
-  function estimateGlobal(intensityA, intensityB, options) {
-    const opts = Object.assign({}, GLOBAL_DEFAULTS, options || {});
-    const { gw, gh, n, it, ix, iy } = gradients(intensityA, intensityB);
-
-    function solve(weights) {
-      let a = 0, b = 0, c = 0, d = 0, e = 0;
-      for (let i = 0; i < n; i++) {
-        const gx = ix[i], gy = iy[i];
-        if (gx === 0 && gy === 0) continue;
-        const w = weights[i];
-        if (w <= 0) continue;
-        a += w * gx * gx;
-        b += w * gx * gy;
-        c += w * gy * gy;
-        d += -w * gx * it[i];
-        e += -w * gy * it[i];
-      }
-      // Tiny ridge keeps a degenerate (textureless) frame from dividing by 0.
-      const ridge = 1e-6 * (a + c);
-      a += ridge;
-      c += ridge;
-      const det = a * c - b * b;
-      if (Math.abs(det) < 1e-18) return null;
-      const u = (c * d - b * e) / det;
-      const v = (a * e - b * d) / det;
-      return { u, v };
-    }
-
-    const uniform = new Float32Array(n).fill(1);
-    let sol = solve(uniform);
-    if (!sol) return { u: 0, v: 0, explained: 0, gw, gh };
-
-    // Robust scale from the residuals of the plain fit, then re-fit.
-    const weights = new Float32Array(n);
-    let absSum = 0;
-    for (let i = 0; i < n; i++) {
-      const r = ix[i] * sol.u + iy[i] * sol.v + it[i];
-      weights[i] = Math.abs(r);
-      absSum += Math.abs(r);
-    }
-    const scale = Math.max(absSum / n * opts.huber, 1e-9);
-
-    let explained = 0;
-    for (let refit = 0; refit < opts.refits; refit++) {
-      for (let i = 0; i < n; i++) {
-        const r = weights[i] / scale;
-        weights[i] = 1 / (1 + r); // smooth redescending weight
-      }
-      const next = solve(weights);
-      if (!next) break;
-      sol = next;
-    }
-
-    // How much of the temporal change does this translation explain?
-    let num = 0, den = 0;
-    for (let i = 0; i < n; i++) {
-      const r = ix[i] * sol.u + iy[i] * sol.v + it[i];
-      num += weights[i] * r * r;
-      den += weights[i] * it[i] * it[i];
-    }
-    explained = den > 1e-12 ? Math.max(0, 1 - num / den) : 0;
-
-    return { u: sol.u, v: sol.v, explained, gw, gh };
-  }
-
   // ----- dense flow -------------------------------------------------------
   /**
-   * Horn–Schunck dense flow. When `globalShift` ({u,v} in grid cells) is
-   * given, that motion is removed from the brightness-change term first, so
-   * the solver only has to explain what is left — much better conditioned,
-   * because the global drift is the part HS least likes to represent.
+   * Horn–Schunck dense flow.
    */
   function computeFlow(intensityA, intensityB, options) {
     const opts = Object.assign({}, DEFAULTS, options || {});
     const { gw, gh, n, it, ix, iy } = gradients(intensityA, intensityB);
-    const shiftU = opts.globalShift ? opts.globalShift.u : 0;
-    const shiftV = opts.globalShift ? opts.globalShift.v : 0;
 
     let u = new Float32Array(n);
     let v = new Float32Array(n);
@@ -240,7 +147,7 @@
           const vAvg = (v[rowUp + x] + v[rowDn + x] + v[row + xL] + v[row + xR]) * 0.25;
 
           const den = alpha2 + ix[i] * ix[i] + iy[i] * iy[i];
-          const ip = ix[i] * uAvg + iy[i] * vAvg + it[i] - (ix[i] * shiftU + iy[i] * shiftV);
+          const ip = ix[i] * uAvg + iy[i] * vAvg + it[i];
           u[i] = uAvg - (ix[i] * ip) / den;
           v[i] = vAvg - (iy[i] * ip) / den;
         }
@@ -262,18 +169,6 @@
     }
 
     return { gw, gh, u, v, energy: energySum / n };
-  }
-
-  /** Sum of a uniform global offset and a dense field, for warpPair(). */
-  function addFlow(global, dense) {
-    if (!global || (global.u === 0 && global.v === 0)) return dense;
-    const u = new Float32Array(dense.u.length);
-    const v = new Float32Array(dense.v.length);
-    for (let i = 0; i < u.length; i++) {
-      u[i] = dense.u[i] + global.u;
-      v[i] = dense.v[i] + global.v;
-    }
-    return { gw: dense.gw, gh: dense.gh, u, v, energy: dense.energy };
   }
 
   /**
@@ -496,9 +391,7 @@
     DEFAULTS,
     intensity,
     gradients,
-    estimateGlobal,
     computeFlow,
-    addFlow,
     blurFlow,
     warpPair,
   };

@@ -2,44 +2,9 @@
 
 // --- Constants ---
 const CARD_ANIMATION_STAGGER_MS = 120;
-const OM_FADE_TRANSITION_MS = 300;
-const NWS_FADE_TRANSITION_MS = 200;
-const RENDER_CHART_DRAW_DELAY_MS = 50;
 const COORD_MATCH_TOLERANCE = 0.01;
 const LARGE_ICON_SIZE_PX = 80;
 const PRECIP_DISPLAY_THRESHOLD_MM = 0.1;
-
-// NOTE: renderAll() is defined in main.js as the authoritative version.
-// This legacy stub remains for backward compatibility but is rarely called directly.
-function renderAll() {
-  const grid = document.getElementById('city-grid');
-  if (!grid) return;
-  // Only deduplicate — full rendering handled by main.js's renderAll()
-  const seenCoords = new Map();
-  const deduped = [];
-  for (const entry of weatherData) {
-    const lat = entry.latitude != null ? DataCache._roundCoord(entry.latitude) : null;
-    const lon = entry.longitude != null ? DataCache._roundCoord(entry.longitude) : null;
-    if (lat == null || lon == null) {
-      deduped.push(entry);
-      continue;
-    }
-    const coordKey = `${lat},${lon}`;
-    let isDup = false;
-    for (const [existingKey, existingEntry] of seenCoords) {
-      const [exLat, exLon] = existingKey.split(',').map(Number);
-      if (Math.abs(lat - exLat) < COORD_MATCH_TOLERANCE && Math.abs(lon - exLon) < COORD_MATCH_TOLERANCE) {
-        isDup = true;
-        break;
-      }
-    }
-    if (!isDup) {
-      seenCoords.set(coordKey, entry);
-      deduped.push(entry);
-    }
-  }
-  weatherData = deduped;
-}
 
 // --- Utilities ---
 function parseDecimalTime(timeStr, fallback) {
@@ -98,106 +63,7 @@ function renderPlaceholderCard(city, suffix) {
     </div>`;
 }
 
-// --- Incremental Updates ---
-
-function updateCardsWithOMData(omWeatherData) {
-  for (const cityData of omWeatherData) {
-    const card = findCardByCoords(cityData.latitude, cityData.longitude);
-    if (!card) continue;
-
-    card.classList.remove('placeholder');
-    card.classList.add('loading-om');
-
-    const suffix = cityData.place_id || `${cityData.latitude || 0}_${cityData.longitude || 0}`;
-    const html = renderCityCard(cityData, suffix);
-
-    // Find start index for chart alignment (city-local hour; OM time strings
-    // carry no offset, so match against the city's clock, not the browser's)
-    const startIdx = Math.max(0, findCityHourIndex(cityData.weather?.hourly?.time || [], cityData.weather?.tzOffsetSec));
-
-    card.style.opacity = '0';
-    setTimeout(() => {
-      card.innerHTML = html;
-      card.classList.remove('loading-om');
-
-      const w = cityData.weather;
-      if (w && w.current) {
-        const code = w.current.weather_code || 0;
-        const bg = WMO_GRADIENTS[code] || WMO_GRADIENTS[0];
-        card.style.background = `linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.04)), ${bg}`;
-      }
-
-      card.style.opacity = '1';
-
-      const safeName = cityData.place_id || `${cityData.latitude || 0}_${cityData.longitude || 0}`;
-      setTimeout(() => {
-        drawMergedChart(`chart-merged-${safeName}`, cityData.weather, cityData.highTemp, cityData.lowTemp, startIdx);
-        drawCombinedChart(`chart-combined-${safeName}`, cityData.weather, startIdx);
-      }, RENDER_CHART_DRAW_DELAY_MS);
-    }, OM_FADE_TRANSITION_MS);
-  }
-}
-
-function updateCardsWithNWSData(nwsCityData) {
-  const now = new Date();
-  for (const cityData of nwsCityData) {
-    const card = findCardByCoords(cityData.latitude, cityData.longitude);
-    if (!card || !cityData.nwsData || !cityData.weather) continue;
-
-    card.classList.add('loading-nws');
-
-    const suffix = cityData.place_id || `${cityData.latitude || 0}_${cityData.longitude || 0}`;
-    const html = renderCityCard(cityData, suffix);
-
-    // Find start indices for chart alignment. OM time strings are bare
-    // city-local wall time → match on the city's clock; NWS timestamps carry
-    // explicit offsets → the absolute Date comparison below is timezone-safe.
-    const omStartIdx = Math.max(0, findCityHourIndex(cityData.weather?.hourly?.time || [], cityData.weather?.tzOffsetSec));
-
-    let nwsStartIdx = 0;
-    const nwsTimeArr = cityData.nwsData?.weather?.hourly?.time || [];
-    for (let i = 0; i < nwsTimeArr.length; i++) {
-      if (Math.abs(new Date(nwsTimeArr[i]).getTime() - now.getTime()) <= 3600000) {
-        nwsStartIdx = i;
-        break;
-      }
-    }
-
-    card.style.opacity = '0';
-    setTimeout(() => {
-      card.innerHTML = html;
-      card.classList.remove('loading-nws');
-
-      const w = cityData.weather;
-      if (w && w.current) {
-        const code = w.current.weather_code || 0;
-        const bg = WMO_GRADIENTS[code] || WMO_GRADIENTS[0];
-        card.style.background = `linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.04)), ${bg}`;
-      }
-
-      card.style.opacity = '1';
-
-      const safeName = cityData.place_id || `${cityData.latitude || 0}_${cityData.longitude || 0}`;
-      setTimeout(() => {
-        drawMergedChart(`chart-merged-${safeName}`, cityData.weather, cityData.highTemp, cityData.lowTemp, omStartIdx);
-        drawCombinedChart(`chart-combined-${safeName}`, cityData.weather, omStartIdx);
-        drawGhostMergedChart(`chart-ghost-merged-${safeName}`, cityData.nwsData.weather, cityData.highTemp, cityData.lowTemp, nwsStartIdx);
-      }, RENDER_CHART_DRAW_DELAY_MS);
-    }, NWS_FADE_TRANSITION_MS);
-  }
-}
-
-function findCardByCoords(lat, lon) {
-  const cards = document.querySelectorAll('.city-card');
-  for (const card of cards) {
-    const cardLat = parseFloat(card.dataset.citylat);
-    const cardLon = parseFloat(card.dataset.citylon);
-    if (!isNaN(cardLat) && !isNaN(cardLon) && Math.abs(lat - cardLat) < COORD_MATCH_TOLERANCE && Math.abs(lon - cardLon) < COORD_MATCH_TOLERANCE) {
-      return card;
-    }
-  }
-  return null;
-}
+// --- Backgrounds ---
 
 function applyBackgrounds() {
   let style = document.getElementById('dynamic-bg');
@@ -343,13 +209,10 @@ function renderCityCard(data, suffix) {
   const rainStats = chartStats(rain);
 
   let ghostHeaderHTML = '';
-  let ghostDetailsHTML = '';
-  let ghostHourlyHTML = '';
   // Inline NWS comparison lines rendered inside their matching Open-Meteo cells
   const ghostDetailLines = { humidity: '', wind: '', pressure: '', visibility: '' };
   if (hasNwsData) {
     const nwsCurrent = data.nwsData?.weather?.current || {};
-    const nwsHourly = data.nwsData?.weather?.hourly || {};
 
     const ghostTemp = nwsCurrent?.temperature_2m != null ? convertTemp(nwsCurrent.temperature_2m) :
                       nwsCurrent?.temperature != null ? convertTemp(nwsCurrent.temperature) : '—';
@@ -368,7 +231,6 @@ function renderCityCard(data, suffix) {
     } else if (nwsCurrent?.pressure != null) {
       ghostPressure = nwsCurrent.pressure;
     }
-    const ghostUv = '—';
     let ghostVis = '—';
     if (nwsCurrent?.visibility != null) {
       if (nwsCurrent.visibilityUnit === 'mi') {
@@ -381,73 +243,10 @@ function renderCityCard(data, suffix) {
     ghostDetailLines.wind = ghostWindDir !== 0 ? `<span class="detail-nws" title="NWS comparison">NWS ${getWindCompass(ghostWindDir)} ${ghostWindSpeed}</span>` : '';
     ghostDetailLines.pressure = ghostPressure !== '—' ? `<span class="detail-nws" title="NWS comparison">NWS ${ghostPressure} hPa</span>` : '';
     ghostDetailLines.visibility = ghostVis !== '—' ? `<span class="detail-nws" title="NWS comparison">NWS ${ghostVis} mi</span>` : '';
-    
-    const nwsTimeArr = nwsHourly?.time || [];
-    // Use Date comparison for NWS timestamps (they include explicit UTC offsets)
-    let nwsCurrentIdx = -1;
-    for (let ti = 0; ti < nwsTimeArr.length; ti++) {
-      const nwsTs = new Date(nwsTimeArr[ti]);
-      if (Math.abs(nwsTs.getTime() - now.getTime()) <= 3600000) {
-        nwsCurrentIdx = ti;
-        break;
-      }
-    }
-    
-    let ghostHourlySlotsHTML = '';
-    for (let i = 0; i < HOURLY_FORECAST_SLOTS; i++) {
-      const hIdx = nwsCurrentIdx >= 0 ? nwsCurrentIdx + i : currentHour + i;
-      if (hIdx < 0 || hIdx >= nwsTimeArr.length) break;
-      const hTime = nwsTimeArr[hIdx]?.split('T')[1]?.split('+')[0]?.slice(0, 5);
-      const hTemp = nwsHourly?.temperature_2m?.[hIdx] != null ? convertTemp(nwsHourly.temperature_2m[hIdx]) :
-                    nwsHourly?.temperature?.[hIdx] != null ? convertTemp(nwsHourly.temperature[hIdx]) : '—';
-      const hCode = nwsHourly?.weather_code?.[hIdx] ?? nwsHourly?.weatherCode?.[hIdx] ?? 0;
-      const isGhostCurrent = i === 0;
-      const hHourDecimal = parseDecimalTime(hTime, 12);
-      const hIsDay = isDaytime(hHourDecimal, sunriseTime, sunsetTime);
-      const hWind = nwsHourly?.wind_speed_10m?.[hIdx] != null ? `${Math.round(nwsHourly.wind_speed_10m[hIdx])} km/h` :
-                    nwsHourly?.windSpeed?.[hIdx] != null ? `${Math.round(nwsHourly.windSpeed[hIdx])} km/h` : '';
-      const hPrecip = nwsHourly?.precipitation?.[hIdx] != null && nwsHourly.precipitation[hIdx] > PRECIP_DISPLAY_THRESHOLD_MM
-        ? `${Math.round(nwsHourly.precipitation[hIdx])}mm` : '';
-      ghostHourlySlotsHTML += `<div class="nws-ghost-hour-slot${isGhostCurrent ? ' current' : ''}">
-        <div class="nws-ghost-hour-icon">${isGhostCurrent ? ghostIcon : (hIsDay ? getWeatherIcon(hCode) : getMoonIcon(hCode))}</div>
-        <div class="nws-ghost-hour-temp">${Math.round(hTemp)}°</div>
-        ${hWind ? `<div class="nws-ghost-hour-wind">${hWind}</div>` : ''}
-        ${hPrecip ? `<div class="nws-ghost-hour-precip">${hPrecip}</div>` : ''}
-      </div>`;
-    }
-    
+
     ghostHeaderHTML = `
       <div class="nws-ghost nws-ghost-temp">${Math.round(ghostTemp)}°</div>
       <div class="nws-ghost nws-ghost-icon">${ghostIcon}</div>`;
-
-    ghostDetailsHTML = `
-      <div class="nws-ghost nws-ghost-details">
-        <div class="nws-ghost-detail-cell">
-          <span class="nws-ghost-detail-label">Humidity</span>
-          <span class="nws-ghost-detail-value">${ghostHumidity}%</span>
-        </div>
-        <div class="nws-ghost-detail-cell">
-          <span class="nws-ghost-detail-label">Wind</span>
-          <span class="nws-ghost-detail-value">${ghostWindDir !== 0 ? getWindCompass(ghostWindDir) + ' ' + ghostWindSpeed : '—'}</span>
-        </div>
-        <div class="nws-ghost-detail-cell">
-          <span class="nws-ghost-detail-label">Pressure</span>
-          <span class="nws-ghost-detail-value">${ghostPressure} hPa</span>
-        </div>
-        <div class="nws-ghost-detail-cell">
-          <span class="nws-ghost-detail-label">UV Index</span>
-          <span class="nws-ghost-detail-value">${ghostUv}</span>
-        </div>
-        <div class="nws-ghost-detail-cell">
-          <span class="nws-ghost-detail-label">Visibility</span>
-          <span class="nws-ghost-detail-value">${ghostVis} mi</span>
-        </div>
-      </div>`;
-    
-    ghostHourlyHTML = `
-      <div class="nws-ghost nws-ghost-hourly">
-        ${ghostHourlySlotsHTML}
-      </div>`;
   }
 
   const ghostMergedCanvasId = hasNwsData ? `chart-ghost-merged-${safeName}` : '';

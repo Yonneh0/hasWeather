@@ -207,15 +207,6 @@
   transition: opacity 0.3s ease;
 }
 
-.sensor-item.hidden {
-  opacity: 0;
-  pointer-events: none;
-  height: 0;
-  padding: 0;
-  margin: 0;
-  overflow: hidden;
-}
-
 /* Location item - wider to accommodate combined coords */
 .sensor-location {
   flex-basis: auto;
@@ -239,14 +230,6 @@
   font-weight: 600;
   color: rgba(255,255,255,0.85);
   white-space: nowrap;
-}
-
-.sensor-value.hot {
-  color: #ff8c42;
-}
-
-.sensor-value.cool {
-  color: #6cb4ee;
 }
 
 .sensor-icon {
@@ -326,10 +309,6 @@
   letter-spacing: 0.02em;
   text-align: right;
 }
-.city-meta {
-  font-size: 0.7rem;
-  color: rgba(255,255,255,0.45);
-}
 .current-temp-inline {
   font-size: 2.4rem;
   font-weight: 700;
@@ -349,27 +328,6 @@
   z-index: 0;
 }
 
-.current-weather {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 0.8rem;
-}
-.weather-icon {
-  width: 56px;
-  height: 56px;
-  flex-shrink: 0;
-}
-.current-temp {
-  font-size: 2.8rem;
-  font-weight: 700;
-  line-height: 1;
-}
-.current-weather-meta {
-  font-size: 0.8rem;
-  color: rgba(255,255,255,0.55);
-}
-
 /* Source badge */
 .source-badge {
   display: inline-block;
@@ -383,45 +341,11 @@
   vertical-align: middle;
   line-height: 1;
 }
-.source-badge.enhanced {
-  background: rgba(70, 130, 255, 0.3);
-  color: rgba(255, 255, 255, 0.8);
-  border: 1px solid rgba(70, 130, 255, 0.4);
-}
 .source-badge.open-meteo {
   background: rgba(100, 200, 100, 0.3);
   color: rgba(255, 255, 255, 0.8);
   border: 1px solid rgba(100, 200, 100, 0.4);
 }
-
-/* Details row: HIGH / LOW / ☀️ / 🌙 */
-.info-row {
-  display: flex;
-  gap: 0.4rem;
-  margin-bottom: 0.8rem;
-  padding: 0.45rem 0.6rem;
-  background: rgba(0,0,0,0.12);
-  border-radius: 8px;
-}
-.info-item {
-  flex: 1;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-}
-.info-label {
-  font-size: 0.6rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255,255,255,0.4);
-}
-.info-val {
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-.info-val.hot { color: #ff8c42; }
-.info-val.cool { color: #6cb4ee; }
 
 /* Details Grid */
 .details-grid {
@@ -466,28 +390,6 @@
 .aqi-good { background: rgba(76,175,80,0.3); color: #81c784; }
 .aqi-moderate { background: rgba(255,193,7,0.3); color: #ffd54f; }
 .aqi-unhealthy { background: rgba(244,67,54,0.3); color: #e57373; }
-
-/* High/Low + Sun */
-.high-low-section {
-  margin-bottom: 0.8rem;
-  padding: 0.5rem;
-  background: rgba(0,0,0,0.15);
-  border-radius: 8px;
-}
-.high-low-row {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 0.3rem;
-}
-.high-label { color: #ff8c42; font-weight: 700; }
-.low-label  { color: #6cb4ee; font-weight: 700; }
-.high-val, .low-val { font-weight: 700; }
-.sun-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.75rem;
-  color: rgba(255,255,255,0.55);
-}
 
 /* Hourly Forecast */
 .hourly-section {
@@ -573,91 +475,13 @@
   margin-top: 0.05rem;
 }
 
-/* Canvas Charts */
-.charts-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  margin-bottom: 0.8rem;
-}
-.chart-title {
-  font-size: 0.6rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: rgba(255,255,255,0.4);
-  margin-bottom: 0.15rem;
-}
+/* Canvas chart (merged + ghost overlay canvases) */
 .chart-canvas {
   width: 100%;
   height: 100px;
   display: block;
   border-radius: 8px;
   background: rgba(0,0,0,0.12);
-}
-
-/* Chart stats row */
-.chart-stats-row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.3rem 0.4rem;
-  margin-bottom: 0.3rem;
-  background: rgba(0,0,0,0.15);
-  border-radius: 8px;
-}
-.chart-stats-row .stat {
-  flex: 1;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 0.05rem;
-}
-.chart-stats-row .stat-label {
-  font-size: 0.55rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255,255,255,0.35);
-}
-.chart-stats-row .stat-val {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: rgba(255,255,255,0.9);
-}
-
-/* Overlaid charts container */
-.overlaid-charts {
-  position: relative;
-  width: 100%;
-  height: 80px;
-  margin-bottom: 0.4rem;
-}
-.overlaid-charts canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 8px;
-}
-
-/* Charts group below header */
-.charts-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  margin-bottom: 0.6rem;
-}
-.chart-row {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-.chart-row-title {
-  font-size: 0.55rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255,255,255,0.4);
-  padding: 0 0.2rem;
 }
 
 /* Combined chart */
@@ -862,18 +686,4 @@ body.nws-ghost-off .hour-nws {
   justify-content: center;
   min-height: 80px;
   gap: 0.2rem;
-}
-
-/* Loading state for cards that have some data but not all */
-.city-card.loading-om {
-  opacity: 0.6;
-}
-
-.city-card.loading-nws {
-  opacity: 0.7;
-}
-
-/* Transition animation when OM data arrives - fade in weather content */
-.city-card.transitioning-to-full {
-  transition: opacity 0.3s ease, background 1s ease;
 }

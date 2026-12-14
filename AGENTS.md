@@ -17,7 +17,7 @@ explicitly says "override rule N".
 | Build | `build.js` inlines CSS (resolving `@import`) and JS into single files, injects the docs, writes `build/`, then git-commits the output |
 | CSS | `css/main.css` is the entry; it `@import`s base, layout, card-components, interactive, donkey-runner, about |
 | JS load order | `index.html` loads scripts in a fixed order (weather-local → constants → cache → utils → icons → api-* → radar-* → render → charts → network-monitor → donkey-runner → local-sensor → main); `index.html` is the source of truth |
-| Data | Open-Meteo (base) + NWS (enhanced), Open-Meteo Air Quality, NOAA/NCEP WMS radar, Nominatim/Open-Meteo geocoding, ipinfo.io |
+| Data | Open-Meteo (base) + NWS (supplemental), Open-Meteo Air Quality, NOAA/NCEP WMS radar, Nominatim geocoding, ipinfo.io |
 | Git origin | `github.com/Yonneh0/hasWeather.git`, branch `master` |
 
 Code layout: `css/`, `js/`, `build/` (generated), plus `index.html`, `donkey.html`, `build.js`,

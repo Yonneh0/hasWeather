@@ -76,25 +76,6 @@ const _nwsRateLimiter = {
 // Rounding factor for cache key generation (~1km accuracy)
 const COORD_ROUND_PRECISION = 100;
 
-// ===== NWS TOGGLE STATE =====
-// Track which cities have NWS data actively displayed (per-city toggle).
-// Entries are intentionally NOT cleaned up when cities are removed — preserves user preference
-// across removal/re-addition. Negligible storage impact (~30 bytes per entry).
-const NWS_ACTIVE_STORAGE_KEY = 'hasW_nwsActive';
-let _nwsActive = {}; // { place_id: boolean }
-
-// Restore NWS toggle state from localStorage on load
-try {
-  const saved = localStorage.getItem(NWS_ACTIVE_STORAGE_KEY);
-  if (saved) _nwsActive = JSON.parse(saved);
-} catch { /* ignore corrupted data */ }
-
-function saveNwsActiveState() {
-  try {
-    localStorage.setItem(NWS_ACTIVE_STORAGE_KEY, JSON.stringify(_nwsActive));
-  } catch { /* ignore storage errors */ }
-}
-
 const DataCache = {
   // Max cache entries per type before LRU eviction
   MAX_ENTRIES_PER_TYPE: 500,
@@ -194,25 +175,6 @@ const DataCache = {
       this._setLruList(type, lruList);
     } catch (e) {
       // ignore LRU touch failures
-    }
-  },
-
-  // Check if a cache entry exists and is not expired
-  has(key, type) {
-    try {
-      const raw = localStorage.getItem(`hasw_cache_${key}`);
-      if (!raw) return false;
-      const entry = JSON.parse(raw);
-      if (type != null && entry.type !== type) return false;
-      const ttlKey = type ?? entry.type;
-      const ttl = this.TTL[ttlKey];
-      if (ttl == null) return false; // unknown type — treat as expired, not valid forever
-      if (!entry || Date.now() - entry.timestamp > ttl) return false;
-      _logCounter.hits++;
-      return true;
-    } catch {
-      _logCounter.misses++;
-      return false;
     }
   },
 

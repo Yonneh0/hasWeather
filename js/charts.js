@@ -40,23 +40,6 @@ const PARTICLE_OPACITY_MAX = 0.1;
 const PARTICLE_PAUSE_Y = -10;
 const PARTICLE_RESUME_Y = 10;
 
-// ===== CANVAS SETUP HELPER =====
-function setupCanvas(canvasId, pad) {
-  const canvas = document.getElementById(canvasId);
-  if (!canvas) return null;
-  const ctx = canvas.getContext('2d');
-  const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.getBoundingClientRect();
-  canvas.width = rect.width * dpr;
-  canvas.height = rect.height * dpr;
-  ctx.scale(dpr, dpr);
-  const w = rect.width;
-  const h = rect.height;
-  const plotW = w - pad.left - pad.right;
-  const plotH = h - pad.top - pad.bottom;
-  return { ctx, canvas, w, h, pad, plotW, plotH };
-}
-
 // ===== GRID DRAWING HELPER =====
 function drawGrid(ctx, pad, plotW, plotH, color) {
   ctx.strokeStyle = color;
@@ -489,5 +472,3 @@ function initParticles() {
   }
   animate();
 }
-
-// ===== LOCATION PROMPT =====

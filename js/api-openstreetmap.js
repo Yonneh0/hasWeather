@@ -172,7 +172,19 @@ async function findNearbyCities(lat, lon) {
       distance: haversine(lat, lon, parseFloat(item.lat), parseFloat(item.lon)),
       bearing: bearing(lat, lon, parseFloat(item.lat), parseFloat(item.lon)),
     };
-  });
+  // Drop entries whose coordinates failed to parse — a NaN coordinate would
+  // poison distance sorting and the cache key.
+  }).filter(c => Number.isFinite(c.latitude) && Number.isFinite(c.longitude));
+
+  if (cities.length === 0) {
+    if (!fetchFailed) {
+      _nearbyCache = [];
+      _nearbyCacheTime = Date.now();
+      DataCache.set(cacheKey, [], 'nearby');
+    }
+    if (_maxCities > 0) showLocationPrompt();
+    return [];
+  }
 
   // Deduplicate by place_id AND by name+coordinate proximity (within DEDUP_COORD_TOLERANCE ≈ 1km)
   const seenIds = new Set();

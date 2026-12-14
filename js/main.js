@@ -78,9 +78,6 @@ document.addEventListener('DOMContentLoaded', () => {
      });
    }
 
-   // Toggle network outage retry when pressing the refresh button while offline
-   // (already handled above in checkNetwork)
-
    // Radar overlay combo box handler
    const radarSel = document.getElementById('radar-overlay-select');
    if (radarSel) {

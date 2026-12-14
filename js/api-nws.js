@@ -29,12 +29,7 @@ const CELSIUS_TO_FAHRENHEIT_FACTOR = 9 / 5;
 const MPS_TO_KMH = 3.6;
 const MPH_TO_KMH = 1.60934;
 const INHG_TO_HPA = 33.8639;
-const MM_TO_INCHES = 25.4;
 const PA_TO_HPA_DIVISOR = 100;
-const METERS_TO_FEET = 3.28084;
-
-// ===== Snowfall Conversion Ratio (mm of precipitation → inches of snow) =====
-const SNOWFALL_CONVERSION_FACTOR = 10;
 
 // NWS forecast period descriptions mapped to WMO weather codes
 // Maps shortForecast keywords to WMO codes that drive existing SVG icons
@@ -159,8 +154,8 @@ async function nwsFetch(url, maxRetries = 3) {
 
     // Handle rate limiting with exponential backoff.
     // NOTE: api.weather.gov signals rate-limit exhaustion with HTTP 400 (not
-    // 429) — see rag-docs/weather.gov-api.md "Rate Limit Details". Treat both
-    // as retryable; the global limiter (1 req/s, burst 3) makes collisions rare.
+    // 429). Treat both as retryable; the global limiter (1 req/s, burst 3)
+    // makes collisions rare.
     if (response.status === 429 || response.status === 400) {
       if (maxRetries <= 0) throw new Error(`NWS API rate limited (${response.status})`);
       const waitMs = Math.pow(NWS_RATE_LIMIT_BACKOFF_EXPONENT, NWS_RATE_LIMIT_RETRIES - maxRetries) * NWS_RATE_LIMIT_BACKOFF_BASE_MS; // 2s, 4s, 8s
@@ -527,34 +522,12 @@ async function fetchForCity(lat, lon) {
 
 // NWS unit code constants
 const NWS_UNIT_DEGC = 'wmoUnit:degC';
-const NWS_UNIT_DEGF = 'nwsUnit:degF';
 const NWS_UNIT_MS = 'wmoUnit:m/s';
 const NWS_UNIT_KM_H = 'wmoUnit:km_h-1';
 const NWS_UNIT_MPH = 'nwsUnit:mi/h';
 const NWS_UNIT_M = 'wmoUnit:m';
-const NWS_UNIT_MI = 'nwsUnit:mi';
 const NWS_UNIT_HPA = 'wmoUnit:hPa';
 const NWS_UNIT_INHG = 'nwsUnit:inHg';
-const NWS_UNIT_MM = 'wmoUnit:mm';
-const NWS_UNIT_IN = 'nwsUnit:in';
-const NWS_UNIT_PERCENT = 'wmoUnit:percent';
-
-// Convert NWS unit code to a boolean for the app's unit preference
-function isNwsUnitInMeters(unitCode) {
-  return unitCode === NWS_UNIT_M;
-}
-
-function isNwsUnitInMetersPerSecond(unitCode) {
-  return unitCode === NWS_UNIT_MS || unitCode === NWS_UNIT_KM_H;
-}
-
-function isNwsUnitInInches(unitCode) {
-  return unitCode === NWS_UNIT_IN;
-}
-
-function isNwsUnitInInchesHg(unitCode) {
-  return unitCode === NWS_UNIT_INHG;
-}
 
 // Convert Celsius to Fahrenheit
 function celsiusToFahrenheit(c) {
@@ -617,28 +590,10 @@ function convertPressureToHpa(pressure, unitCode) {
   return hpaToHpa(pressure);
 }
 
-// Convert mm to inches
-function mmToInches(mm) {
-  if (mm == null) return null;
-  return Math.round(mm / MM_TO_INCHES * 100) / 100;
-}
-
-// Convert mm precipitation to inches of snowfall (~10:1 ratio)
-function mmToInchesSnow(mm) {
-  if (mm == null) return null;
-  return Math.round(mm / MM_TO_INCHES * SNOWFALL_CONVERSION_FACTOR) / 10;
-}
-
 // Convert pascals to hPa
 function paToHpa(pa) {
   if (pa == null) return null;
   return Math.round(pa / PA_TO_HPA_DIVISOR);
-}
-
-// Convert meters to feet
-function metersToFeet(m) {
-  if (m == null) return null;
-  return Math.round(m * METERS_TO_FEET);
 }
 
 // Parse a NWS validTime string like "2026-06-13T06:00:00+00:00/PT2H" into start/end timestamps
@@ -718,10 +673,7 @@ function nwsToAppData(city, nwsData) {
   const { current, hourly = [] } = nwsData;
 
   // Determine if we need to convert units (NWS gridpoint is always metric)
-  const needsTempConversion = current.temperatureUnit === NWS_UNIT_DEGC;
-  const needsWindConversion = current.windSpeedUnit !== NWS_UNIT_MPH;
   const needsVisConversion = current.visibilityUnit === NWS_UNIT_M;
-  const needsPrecipConversion = current.quantitativePrecipitationUnit === NWS_UNIT_MM;
 
   // Build current conditions object (NWS always returns Celsius)
   const temp = current.temperature;
@@ -731,15 +683,6 @@ function nwsToAppData(city, nwsData) {
 
   // Convert visibility from meters to miles for the app
   const vis = needsVisConversion ? metersToMiles(current.visibility) : current.visibility;
-
-  // Convert quantitative precipitation from mm to inches for the app
-  const precip = needsPrecipConversion ? mmToInches(current.quantitativePrecipitation) : current.quantitativePrecipitation;
-
-  // Convert ice accumulation from mm to inches for the app
-  const ice = mmToInches(current.iceAccumulation);
-
-  // Convert snowfall from mm to inches for the app
-  const snow = mmToInchesSnow(current.snowfallAmount);
 
   // Store dewpoint as Celsius — convertTemp() handles conversion to F or C
   const dewpoint = current.dewpoint;

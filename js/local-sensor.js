@@ -32,14 +32,11 @@
   const SENSOR_IN_TO_MM     = 25.4;
   const SENSOR_FT_TO_IN     = 12;
 
-  let _activeSensors = [];
-  let _sensorValues = {};
   let _refreshIntervalId = null;
   let _ttlCheckTimer = null;
   let _hiddenRefreshInterval = null;
   let _configLoadSuccess = true;
   let _lastSuccessTime = Date.now();
-  let _retryCount = 0;
 
   // === Unit conversion helpers ===
   function toF(c) { return c * 9 / 5 + 32; }
@@ -382,11 +379,7 @@
     for (const def of SENSOR_DEFS) {
       const val = window[def.key];
       if (val !== null && val !== undefined) {
-        // Check if the sensor's label is valid (unit preference match)
-        const label = getSensorLabel(def);
-        if (label) {
-          active.push({ def, value: val, label });
-        }
+        active.push({ def, value: val, label: getSensorLabel(def) });
       }
     }
     return active;
@@ -491,7 +484,6 @@
       if (bar.innerHTML !== expiryHtml) {
         bar.innerHTML = expiryHtml;
       }
-      _activeSensors = [];
       return;
     }
 
@@ -502,8 +494,6 @@
 
     // If no sensors are active, show info line only if there's content to display
     if (active.length === 0) {
-      _activeSensors = [];
-
       if (html !== '') {
         // Wrap info line in same structure for consistent styling
         html += '<div class="sensor-items"></div>';
@@ -555,8 +545,6 @@
 
     // Ensure bar is visible when we have active sensors
     showSensorBar();
-
-    _activeSensors = active;
   }
 
   // === Track the current pending script element to avoid memory leaks and race conditions ===

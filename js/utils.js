@@ -5,7 +5,6 @@ function convertTemp(celsius) {
   if (celsius == null || celsius !== celsius) return NaN;
   return unit === 'F' ? toF(celsius) : toC(celsius);
 }
-function tempUnit() { return unit === 'F' ? '°F' : '°C'; }
 
 function escapeHTML(str) {
   if (typeof str !== 'string') return str;
@@ -98,8 +97,6 @@ const DEFAULT_LON = -83.95081;
 const IP_API_URL = 'https://ipinfo.io/json';
 const MIN_BACKGROUND_REFRESH_MS = 60 * 1000;
 const BACKGROUND_REFRESH_FRACTION = 0.8;
-// Location refresh intervals defined in constants.js:
-// COORD_CHANGE_THRESHOLD_MI, IP_LOCATION_REFRESH_MS, GEOLOCATION_BACKGROUND_REFRESH_MS
 
 function bearingToCompass(deg) {
   const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -737,7 +734,7 @@ async function refresh() {
   // data (weather, AQI, NWS, geocoding, IP/geolocation, radar images) so
   // run() genuinely re-fetches instead of serving localStorage hits.
   // User preferences live under unrelated keys (hasw_radar_overlay choice,
-  // hasW_nwsActive, hasW_donkeyHighScore, donkeySoundEnabled) and survive.
+  // hasW_donkeyHighScore, donkeySoundEnabled) and survive.
   // Rate limiters (NWS 1 req/s, AQI 1 req/s, Nominatim 1 req/s) keep the
   // resulting burst within API policy.
   // Snapshot first: if the re-fetch ends up with nothing (e.g. the user just
