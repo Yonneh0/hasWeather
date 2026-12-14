@@ -8692,6 +8692,10 @@ function checkNetworkAndRun(runFn) {
 // A Chrome-dinosaur-style endless runner with a donkey character
 
 const NEAR_MISS_COOLDOWN = 600; // ms
+// Frame-time clamp (~20fps floor): a stalled frame (GC pause, throttled tab)
+// must not teleport the donkey or skip obstacles — beyond this the game runs
+// in slow motion instead.
+const MAX_DELTA_TIME = 0.05; // seconds
 
 const DONKEY_RUNNER = {
   canvas: null,
@@ -9149,6 +9153,18 @@ const DONKEY_RUNNER = {
         this.handleInput();
       }
     });
+
+    // Browsers pause requestAnimationFrame while the tab is hidden. Without
+    // a rebase, the first frame back would compute a deltaTime spanning the
+    // whole hidden duration and fast-forward the run (score jump, obstacles
+    // skipped, luck spike). Reset the frame clock so the next frame uses the
+    // default delta, and freeze the luck-recharge clock for the same span —
+    // the game state was frozen while hidden, so its clocks should be too.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      this.lastFrameTime = 0;
+      if (this.luckTimerStart != null) this.luckTimerStart = performance.now();
+    });
   },
 
   // Initialize audio context on first user interaction
@@ -9560,6 +9576,7 @@ const DONKEY_RUNNER = {
     if (this.gameOverEl) this.gameOverEl.classList.add('hidden');
     this.resetGame();
     this.restartCooldown = false; // Ensure cooldown is cleared when starting from idle state
+    this.cancelPendingFrame();
     this.loop();
     // Show start message after a brief delay (so the overlay is gone first)
     setTimeout(() => {
@@ -9574,6 +9591,7 @@ const DONKEY_RUNNER = {
       this.gameOverEl.classList.add('hidden');
     }
     this.resetGame();
+    this.cancelPendingFrame();
     this.loop();
     // Show restart message after a brief delay
     setTimeout(() => {
@@ -9685,6 +9703,12 @@ const DONKEY_RUNNER = {
 
   stop() {
     this.gameRunning = false;
+    this.cancelPendingFrame();
+  },
+
+  // Cancel any rAF still pending from a previous run, so start()/restart()
+  // can never leave two loops racing (which would double the game speed).
+  cancelPendingFrame() {
     if (this.animFrameId) {
       cancelAnimationFrame(this.animFrameId);
       this.animFrameId = null;
@@ -9710,7 +9734,8 @@ const DONKEY_RUNNER = {
 
     try {
       const now = performance.now();
-      const deltaTime = this.lastFrameTime > 0 ? (now - this.lastFrameTime) / 1000 : 1 / 60; // seconds
+      const rawDelta = this.lastFrameTime > 0 ? (now - this.lastFrameTime) / 1000 : 1 / 60; // seconds
+      const deltaTime = Math.min(rawDelta, MAX_DELTA_TIME);
       this.lastFrameTime = now;
 
       this.update(deltaTime);
