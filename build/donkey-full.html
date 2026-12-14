@@ -100,12 +100,6 @@ body {
   border-color: rgba(120, 160, 255, 0.55);
   color: #cfe0ff;
 }
-.btn-primary {
-  background: rgba(70,130,255,0.3);
-  border-color: rgba(70,130,255,0.5);
-  font-size: 1rem;
-  padding: 0.6rem 1.2rem;
-}
 
 /* ===== RADAR OVERLAY COMBO BOX ===== */
 #radar-overlay-select {
@@ -277,40 +271,6 @@ body {
   box-shadow: 0 0 8px rgba(100, 200, 100, 0.2);
 }
 
-/* Source toggle button */
-#source-toggle {
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-#source-toggle.nws {
-  background: rgba(70, 130, 255, 0.3);
-  border-color: rgba(70, 130, 255, 0.5);
-}
-
-#source-toggle.nws:hover {
-  background: rgba(70, 130, 255, 0.4);
-}
-
-#source-toggle.loading {
-  animation: spin 1s linear infinite;
-}
-
-#source-toggle.disabled {
-  background: rgba(128,128,128,0.1);
-  border-color: rgba(128,128,128,0.2);
-  color: rgba(255,255,255,0.3);
-  cursor: not-allowed;
-}
-
-#source-toggle.disabled:hover {
-  background: rgba(128,128,128,0.1);
-}
-
-#source-toggle.disabled:active {
-  transform: none;
-}
-
 /* ===== CITY GRID ===== */
 /* auto-fill + minmax: column count adapts to the viewport width, so cards
    wrap to new rows instead of overflowing the page edge. (A fixed
@@ -329,64 +289,10 @@ body {
   .city-grid { grid-template-columns: 1fr; max-width: 400px; margin: 0 auto; }
 }
 
-/* ===== MODAL ===== */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  backdrop-filter: blur(4px);
-}
-.modal-overlay.hidden { display: none; }
-.modal-card {
-  background: rgba(255,255,255,0.06);
-  backdrop-filter: blur(16px) saturate(180%);
-  border: 1px solid rgba(255,255,255,0.1);
-  border-radius: 16px;
-  padding: 2rem;
-  min-width: 320px;
-  animation: fadeInUp 0.3s ease;
-}
-.modal-card h2 {
-  font-size: 1.2rem;
-  margin-bottom: 1rem;
-}
-.modal-card input {
-  width: 100%;
-  padding: 0.6rem 0.8rem;
-  border: 1px solid rgba(255,255,255,0.2);
-  border-radius: 8px;
-  background: rgba(0,0,0,0.3);
-  color: #fff;
-  font-size: 1rem;
-  margin-bottom: 0.8rem;
-  outline: none;
-}
-.modal-card input:focus {
-  border-color: rgba(70,130,255,0.6);
-}
-.modal-card .btn {
-  width: 100%;
-}
-
-/* ===== LOADING ===== */
-.loading-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3rem;
-  color: rgba(255,255,255,0.5);
-  font-size: 1rem;
-}
-
 /* ===== GLOW FOR HEADER TEXT ===== */
 .city-name,
 .city-state,
-.current-temp-inline,
-.info-val {
+.current-temp-inline {
   text-shadow: 0 0 10px rgba(255,255,255,0.5), 0 0 20px rgba(255,255,255,0.2);
 }/* ===== CARD-COMPONENTS - Card-related display components ===== */
 
@@ -597,15 +503,6 @@ body {
   transition: opacity 0.3s ease;
 }
 
-.sensor-item.hidden {
-  opacity: 0;
-  pointer-events: none;
-  height: 0;
-  padding: 0;
-  margin: 0;
-  overflow: hidden;
-}
-
 /* Location item - wider to accommodate combined coords */
 .sensor-location {
   flex-basis: auto;
@@ -629,14 +526,6 @@ body {
   font-weight: 600;
   color: rgba(255,255,255,0.85);
   white-space: nowrap;
-}
-
-.sensor-value.hot {
-  color: #ff8c42;
-}
-
-.sensor-value.cool {
-  color: #6cb4ee;
 }
 
 .sensor-icon {
@@ -716,10 +605,6 @@ body {
   letter-spacing: 0.02em;
   text-align: right;
 }
-.city-meta {
-  font-size: 0.7rem;
-  color: rgba(255,255,255,0.45);
-}
 .current-temp-inline {
   font-size: 2.4rem;
   font-weight: 700;
@@ -739,27 +624,6 @@ body {
   z-index: 0;
 }
 
-.current-weather {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 0.8rem;
-}
-.weather-icon {
-  width: 56px;
-  height: 56px;
-  flex-shrink: 0;
-}
-.current-temp {
-  font-size: 2.8rem;
-  font-weight: 700;
-  line-height: 1;
-}
-.current-weather-meta {
-  font-size: 0.8rem;
-  color: rgba(255,255,255,0.55);
-}
-
 /* Source badge */
 .source-badge {
   display: inline-block;
@@ -773,45 +637,11 @@ body {
   vertical-align: middle;
   line-height: 1;
 }
-.source-badge.enhanced {
-  background: rgba(70, 130, 255, 0.3);
-  color: rgba(255, 255, 255, 0.8);
-  border: 1px solid rgba(70, 130, 255, 0.4);
-}
 .source-badge.open-meteo {
   background: rgba(100, 200, 100, 0.3);
   color: rgba(255, 255, 255, 0.8);
   border: 1px solid rgba(100, 200, 100, 0.4);
 }
-
-/* Details row: HIGH / LOW / ☀️ / 🌙 */
-.info-row {
-  display: flex;
-  gap: 0.4rem;
-  margin-bottom: 0.8rem;
-  padding: 0.45rem 0.6rem;
-  background: rgba(0,0,0,0.12);
-  border-radius: 8px;
-}
-.info-item {
-  flex: 1;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-}
-.info-label {
-  font-size: 0.6rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255,255,255,0.4);
-}
-.info-val {
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-.info-val.hot { color: #ff8c42; }
-.info-val.cool { color: #6cb4ee; }
 
 /* Details Grid */
 .details-grid {
@@ -856,28 +686,6 @@ body {
 .aqi-good { background: rgba(76,175,80,0.3); color: #81c784; }
 .aqi-moderate { background: rgba(255,193,7,0.3); color: #ffd54f; }
 .aqi-unhealthy { background: rgba(244,67,54,0.3); color: #e57373; }
-
-/* High/Low + Sun */
-.high-low-section {
-  margin-bottom: 0.8rem;
-  padding: 0.5rem;
-  background: rgba(0,0,0,0.15);
-  border-radius: 8px;
-}
-.high-low-row {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 0.3rem;
-}
-.high-label { color: #ff8c42; font-weight: 700; }
-.low-label  { color: #6cb4ee; font-weight: 700; }
-.high-val, .low-val { font-weight: 700; }
-.sun-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.75rem;
-  color: rgba(255,255,255,0.55);
-}
 
 /* Hourly Forecast */
 .hourly-section {
@@ -963,91 +771,13 @@ body {
   margin-top: 0.05rem;
 }
 
-/* Canvas Charts */
-.charts-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  margin-bottom: 0.8rem;
-}
-.chart-title {
-  font-size: 0.6rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: rgba(255,255,255,0.4);
-  margin-bottom: 0.15rem;
-}
+/* Canvas chart (merged + ghost overlay canvases) */
 .chart-canvas {
   width: 100%;
   height: 100px;
   display: block;
   border-radius: 8px;
   background: rgba(0,0,0,0.12);
-}
-
-/* Chart stats row */
-.chart-stats-row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.3rem 0.4rem;
-  margin-bottom: 0.3rem;
-  background: rgba(0,0,0,0.15);
-  border-radius: 8px;
-}
-.chart-stats-row .stat {
-  flex: 1;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 0.05rem;
-}
-.chart-stats-row .stat-label {
-  font-size: 0.55rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255,255,255,0.35);
-}
-.chart-stats-row .stat-val {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: rgba(255,255,255,0.9);
-}
-
-/* Overlaid charts container */
-.overlaid-charts {
-  position: relative;
-  width: 100%;
-  height: 80px;
-  margin-bottom: 0.4rem;
-}
-.overlaid-charts canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 8px;
-}
-
-/* Charts group below header */
-.charts-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  margin-bottom: 0.6rem;
-}
-.chart-row {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-.chart-row-title {
-  font-size: 0.55rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255,255,255,0.4);
-  padding: 0 0.2rem;
 }
 
 /* Combined chart */
@@ -1252,20 +982,6 @@ body.nws-ghost-off .hour-nws {
   justify-content: center;
   min-height: 80px;
   gap: 0.2rem;
-}
-
-/* Loading state for cards that have some data but not all */
-.city-card.loading-om {
-  opacity: 0.6;
-}
-
-.city-card.loading-nws {
-  opacity: 0.7;
-}
-
-/* Transition animation when OM data arrives - fade in weather content */
-.city-card.transitioning-to-full {
-  transition: opacity 0.3s ease, background 1s ease;
 }/* ===== INTERACTIVE - Interactive elements and visual effects ===== */
 
 /* ===== SVG WEATHER ICONS - LOUD & ANIMATED ===== */
@@ -1340,20 +1056,6 @@ body.nws-ghost-off .hour-nws {
   50% { transform: translateX(0); }
 }
 
-.weather-icon-animated .icon-bolt {
-  animation: icon-flash 2s ease-in-out infinite;
-}
-
-@keyframes icon-flash {
-  0%, 100% { opacity: 1; }
-  48% { opacity: 1; }
-  50% { opacity: 0.3; }
-  52% { opacity: 1; }
-  70% { opacity: 1; }
-  72% { opacity: 0.4; }
-  74% { opacity: 1; }
-}
-
 /* ===== WIND COMPASS ===== */
 .wind-compass {
   display: inline-flex;
@@ -1368,19 +1070,6 @@ body.nws-ghost-off .hour-nws {
   width: 20px;
   height: 20px;
   position: relative;
-}
-.wind-compass .compass-dial svg {
-  width: 20px;
-  height: 20px;
-  display: block;
-}
-.wind-compass .compass-needle {
-  transform-origin: 10px 10px;
-  animation: needle-pulse 2s ease-in-out infinite;
-}
-@keyframes needle-pulse {
-  0%, 100% { opacity: 0.8; }
-  50% { opacity: 1; }
 }
 
 /* ===== NETWORK OUTAGE PANEL ===== */
@@ -1618,16 +1307,6 @@ body.nws-ghost-off .hour-nws {
   border-radius: 2px;
   transition: none;
 }
-
-/* ===== RADAR CARD WRAPPER ===== */
-.radar-card-wrapper {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  padding: 1rem 2rem 2rem;
-}
-
-/* Radar overlay select styles are in layout.css (#radar-overlay-select) */
 
 /* ===== RADAR OVERLAY COMBO BOX ===== */
 .radar-overlay-select {
@@ -1872,34 +1551,6 @@ body.nws-ghost-off .hour-nws {
   text-align: center;
 }
 
-.ds-highscore {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.3rem;
-  margin-bottom: 1rem;
-  padding: 0.4rem 0.8rem;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.ds-highscore-label {
-  font-size: 0.6rem;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.3);
-  letter-spacing: 0.1em;
-}
-
-.ds-highscore-val {
-  font-size: 0.9rem;
-  font-weight: 900;
-  color: rgba(255, 255, 255, 0.6);
-  letter-spacing: 0.08em;
-  font-family: 'Courier New', 'Lucida Console', monospace;
-  text-shadow: 0 0 6px rgba(255, 255, 255, 0.1);
-}
-
 .ds-controls {
   margin-bottom: 0.7rem;
 }
@@ -1976,17 +1627,6 @@ body.nws-ghost-off .hour-nws {
 @keyframes gameoverPulse {
   0%, 100% { text-shadow: 0 0 20px rgba(224, 85, 85, 0.6), 0 0 40px rgba(224, 85, 85, 0.3), 0 0 60px rgba(224, 85, 85, 0.15); }
   50% { text-shadow: 0 0 30px rgba(224, 85, 85, 0.8), 0 0 50px rgba(224, 85, 85, 0.4), 0 0 80px rgba(224, 85, 85, 0.2); }
-}
-
-/* Score — prominent but not overpowering the GAME OVER text */
-.donkey-gameover-score {
-  font-size: 1.2rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: rgba(255, 255, 255, 0.6);
-  margin-bottom: 0.6rem;
-  font-family: 'Courier New', 'Lucida Console', monospace;
-  text-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
 }
 
 /* New high score badge — clean, compact */
@@ -2379,16 +2019,6 @@ body.nws-ghost-off .hour-nws {
   text-shadow: 0 0 12px rgba(74, 222, 128, 0.6), 0 0 24px rgba(74, 222, 128, 0.3);
 }
 
-.donkey-snarky-message.snarky-red {
-  color: #e05555;
-  text-shadow: 0 0 12px rgba(224, 85, 85, 0.6), 0 0 24px rgba(224, 85, 85, 0.3);
-}
-
-.donkey-snarky-message.snarky-yellow {
-  color: #f59e0b;
-  text-shadow: 0 0 12px rgba(245, 158, 11, 0.6), 0 0 24px rgba(245, 158, 11, 0.3);
-}
-
 .donkey-snarky-message.snarky-blue {
   color: #60a5fa;
   text-shadow: 0 0 12px rgba(96, 165, 250, 0.6), 0 0 24px rgba(96, 165, 250, 0.3);
@@ -2507,17 +2137,6 @@ body.nws-ghost-off .hour-nws {
 
 .donkey-luck-fill.nearmiss-flash {
   animation: nearMissFlashPulse 0.6s ease-out;
-}
-
-/* Double-jump fail — brief red flash during shake */
-@keyframes doubleJumpFailFlash {
-  0% { background: linear-gradient(90deg, #ef4444, #dc2626); box-shadow: 0 0 12px rgba(239, 68, 68, 0.6), inset 0 0 6px rgba(255, 100, 100, 0.3); }
-  50% { background: linear-gradient(90deg, #ef4444, #dc2626); box-shadow: 0 0 20px rgba(239, 68, 68, 0.8), inset 0 0 10px rgba(255, 100, 100, 0.4); }
-  100% { background: linear-gradient(90deg, #ef4444, #dc2626); box-shadow: 0 0 8px rgba(239, 68, 68, 0.4), inset 0 0 4px rgba(255, 100, 100, 0.2); }
-}
-
-.donkey-luck-fill.doublejump-fail {
-  animation: doubleJumpFailFlash 0.3s ease-out;
 }
 /* ===== ABOUT PANEL — VT100 TERMINAL STYLE ===== */
 
@@ -2640,17 +2259,6 @@ body.nws-ghost-off .hour-nws {
   border-radius: 0;
   padding: 1.2rem 1.4rem;
   z-index: 2;
-}
-
-/* Content area — the VT100 terminal panel */
-.about-panel-content {
-  position: relative;
-  color: #33ff33;
-  font-family: 'Courier New', 'Lucida Console', 'Consolas', monospace;
-  font-size: 0.85rem;
-  line-height: 1.65;
-  padding: 1.2rem 1.4rem;
-  text-shadow: 0 0 8px rgba(51, 255, 51, 0.35), 0 0 2px rgba(51, 255, 51, 0.2);
 }
 
 /* Scanline overlay */
@@ -3147,7 +2755,6 @@ const DONKEY_RUNNER = {
     width: 40,
     height: 44,
     vy: 0,
-    jumping: false,
     grounded: true,
     wasGrounded: true,  // tracks if donkey was grounded last frame (for landing particles)
     currentJumpCount: 0,  // tracks how many jumps used this jump cycle (0=grounded, 1=first jump, 2=double jump)
@@ -3174,7 +2781,6 @@ const DONKEY_RUNNER = {
   // Obstacles
   obstacles: [],
   obstacleTimer: 0,
-  baseObstacleInterval: 80,
 
   // Air-based obstacle tracking
   fallingRockX: 0,
@@ -3258,9 +2864,6 @@ const DONKEY_RUNNER = {
   airTime: 0,
   runTime: 0,
 
-  // Score breakdown
-  nearMissScore: 0,
-
   // DOM elements
   scoreEl: null,
   highScoreEl: null,
@@ -3272,12 +2875,10 @@ const DONKEY_RUNNER = {
   soundBtnEl: null,
 
   // Input
-  keysDown: {},
   jumpCooldownTimer: 0,
   jumpCooldownDuration: 0.05,
 
   // Game over cooldown to prevent rapid-fire restart glitches
-  gameOverCooldown: false,
   restartCooldown: false,
   gameOverActive: false,
 
@@ -3297,14 +2898,8 @@ const DONKEY_RUNNER = {
     jump: ["You call that a jump?", "Gravity is optional, apparently"],
     "double-jump": ["Fart power engaged!", "Mid-air desperation activates"],
     land: ["That was graceful", "404: Dignity not found"],
-    "speed-increase": ["Speed boost! Good luck!", "You're not getting faster, just more desperate"],
-    cactus: ["A cactus? Really?", "The simplest obstacle and you still can't dodge it"],
-    rock: ["Rock you are?", "Geology is not your friend"],
-    car: ["A car at this speed? Bold choice", "You're about to become roadkill"],
     "near-miss": ["NEAR MISS! Your survival instincts are... minimal", "That was close! Too close for comfort"],
     "property-damage": ["Property damage! +100 points for destruction", "You broke something! Good job"],
-    "game-over": ["GAME OVER! Your donkey's story ends here", "RIP dignity", "That's not a jump, that's a cry for help"],
-    "high-score": ["NEW HIGH SCORE! Shocking", "You broke your own record! Unbelievable"],
     stumble: ["Stumble time! Good luck recovering", "Your donkey just tripped over its own feet"],
     backflip: ["Backflip! Because regular jumping wasn't enough", "Oh look, a backflip! What a show-off"],
     ceiling: ["CEILING! Your donkey hit the ceiling", "Up up and... OUCH"],
@@ -3323,14 +2918,14 @@ const DONKEY_RUNNER = {
   messageCooldown: 0,  // cooldown timer
   snarkyMessageEl: null,
 
-  speedLineX: 0,
   speedLines: [],
 
   lastFrameTime: 0,
   dpr: 1,
 
   init() {
-    this.highScore = parseInt(localStorage.getItem('hasW_donkeyHighScore') || '0', 10);
+    const storedHighScore = parseInt(localStorage.getItem('hasW_donkeyHighScore') || '0', 10);
+    this.highScore = Number.isFinite(storedHighScore) && storedHighScore > 0 ? storedHighScore : 0;
 
     // Create game panel
     this.createPanel();
@@ -3489,12 +3084,6 @@ const DONKEY_RUNNER = {
       this.updateLuckMeterDisplay();
     }
 
-    // High score on start screen
-    const dsHighScoreVal = document.getElementById('ds-highscore-val');
-    if (dsHighScoreVal) {
-      dsHighScoreVal.textContent = String(this.highScore).padStart(5, '0');
-    }
-
     // Sound toggle button — check localStorage for saved preference
     if (this.soundBtnEl) {
       const savedSound = localStorage.getItem('donkeySoundEnabled');
@@ -3519,7 +3108,7 @@ const DONKEY_RUNNER = {
     // Create speed lines (horizontal lines for high-speed visual effect)
     this.buildSpeedLines();
 
-    // Button handler — close only (minimize removed)
+    // Close button handler
     this.gamePanel.querySelector('.donkey-close-btn').addEventListener('click', () => this.close());
 
     // Canvas click/tap
@@ -3586,21 +3175,13 @@ const DONKEY_RUNNER = {
   },
 
   bindInput() {
-    // Track which keys are pressed down
     document.addEventListener('keydown', (e) => {
       if (e.code === 'Space' || e.code === 'ArrowUp') {
         if (!this.gamePanel || this.gamePanel.classList.contains('donkey-hidden')) return;
         e.preventDefault();
         // Skip browser auto-repeat events entirely — user must release the key to jump again
         if (e.repeat) return;
-        this.keysDown[e.code] = true;
         this.handleInput();
-      }
-    });
-
-    document.addEventListener('keyup', (e) => {
-      if (e.code === 'Space' || e.code === 'ArrowUp') {
-        this.keysDown[e.code] = false;
       }
     });
   },
@@ -3959,7 +3540,6 @@ const DONKEY_RUNNER = {
       this.playSound('jump');
       this.totalJumps++;
       this.donkey.vy = this.JUMP_FORCE;
-      this.donkey.jumping = true;
       this.donkey.grounded = false;
       this.donkey.currentJumpCount = 1;
       if (Math.random() < 0.08) {
@@ -4025,8 +3605,6 @@ const DONKEY_RUNNER = {
   restart() {
     this.gameRunning = true;
     this.gameOverActive = false;
-    this.gameOverCooldown = false;
-    this.keysDown = {};
     if (this.gameOverEl) {
       this.gameOverEl.classList.add('hidden');
     }
@@ -4041,7 +3619,6 @@ const DONKEY_RUNNER = {
   resetGame() {
     this.donkey.y = this.GROUND_Y - this.donkey.height;
     this.donkey.vy = 0;
-    this.donkey.jumping = false;
     this.donkey.grounded = true;
     this.donkey.wasGrounded = true;
     this.donkey.currentJumpCount = 0;
@@ -4063,7 +3640,6 @@ const DONKEY_RUNNER = {
     this.ignoredJumps = 0;
     this.airTime = 0;
     this.runTime = 0;
-    this.nearMissScore = 0;
     this.propertyDamageCount = 0;
     this.obstacles = [];
     this.obstacleTimer = 0;
@@ -4350,7 +3926,6 @@ const DONKEY_RUNNER = {
         this.donkey.y = this.GROUND_Y - this.donkey.height;
         this.donkey.vy = 0;
         this.donkey.grounded = true;
-        this.donkey.jumping = false;
         // Reset jump count when landed
         this.donkey.currentJumpCount = 0;
         // Reset backflip when landed
@@ -4903,9 +4478,6 @@ const DONKEY_RUNNER = {
     // Add bonus score
     this.score += 50;
 
-    // Track score breakdown
-    this.nearMissScore += 50;
-
     this.nearMissCount++;
     this.playSound('nearmiss');
 
@@ -4953,9 +4525,7 @@ const DONKEY_RUNNER = {
     messageEl.className = 'donkey-snarky-message'; // reset
     if (eventType === 'near-miss' || eventType === 'milestone') {
       messageEl.classList.add('snarky-green');
-    } else if (eventType === 'game-over') {
-      messageEl.classList.add('snarky-red');
-    } else if (eventType === 'high-score' || eventType === 'dumb-luck' || eventType === 'record-break') {
+    } else if (eventType === 'dumb-luck' || eventType === 'record-break') {
       messageEl.classList.add('snarky-gold');
     } else if (eventType === 'jump' || eventType === 'double-jump' || eventType === 'ignored-jump') {
       messageEl.classList.add('snarky-blue');
@@ -5364,12 +4934,6 @@ const DONKEY_RUNNER = {
     setTimeout(() => {
       this.restartCooldown = false;
     }, 300);
-
-    this.gameOverCooldown = true;
-    setTimeout(() => {
-      this.gameOverCooldown = false;
-      this.keysDown = {};
-    }, 1000);
   },
 
   drawIdle() {
@@ -6310,7 +5874,6 @@ document.addEventListener('DOMContentLoaded', () => {
             this.playSound('jump');
             this.totalJumps++;
             this.donkey.vy = this.JUMP_FORCE;
-            this.donkey.jumping = true;
             this.donkey.grounded = false;
             this.donkey.currentJumpCount = 1;
             if (Math.random() < 0.08) {
@@ -6466,9 +6029,9 @@ document.addEventListener('DOMContentLoaded', () => {
 <h2>Obstacle Types (Always Present)</h2>
 <table>
   <tr> <th>Obstacle</th> <th>Description</th> <th>Danger Level</th></tr>
-  <tr> <td>Cactus-small</td> <td>Narrow, ~35-48px tall</td> <td>Low</td></tr>
-  <tr> <td>Cactus-large</td> <td>Wider with side arms, ~43-51px tall</td> <td>Medium</td></tr>
-  <tr> <td>Rock</td> <td>Small ground obstacle (~20-28px tall)</td> <td>Medium</td></tr>
+  <tr> <td>Cactus-small</td> <td>Narrow, ~25-35px tall</td> <td>Low</td></tr>
+  <tr> <td>Cactus-large</td> <td>Wider with side arms, ~35-43px tall</td> <td>Medium</td></tr>
+  <tr> <td>Rock</td> <td>Small ground obstacle (~12-18px tall, 16-24px wide)</td> <td>Medium</td></tr>
   <tr> <td>Car</td> <td>Large wide obstacle (36x18px)</td> <td>High</td></tr>
 </table>
 <h2>Obstacle Types (Appear at Higher Speeds)</h2>
@@ -6579,7 +6142,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <h3>Speed</h3>
 <ul>
   <li>Starts at <strong>5</strong> (INITIAL_SPEED)</li>
-  <li>Increases by <strong>0.001 per frame</strong> (approximately 60 per second of gameplay)</li>
+  <li>Increases by <strong>0.001 per frame</strong> (≈ 0.06 per second of gameplay)</li>
   <li>Maximum speed: <strong>12</strong> (MAX_SPEED)</li>
   <li>Speed affects:</li>
   <li>Obstacle approach rate</li>
@@ -6599,7 +6162,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <h4>Cactus-small</h4>
 <ul>
   <li>Width: 12px</li>
-  <li>Height: 35–48px (randomly generated)</li>
+  <li>Height: 25–35px (randomly generated)</li>
   <li>Weight at base speed: 35% of spawns</li>
   <li>Weight at high speed (&gt;7): 25%</li>
   <li>Weight at very high speed (&gt;9): 20%</li>
@@ -6607,7 +6170,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <h4>Cactus-large</h4>
 <ul>
   <li>Width: 18px</li>
-  <li>Height: 43–51px (randomly generated)</li>
+  <li>Height: 35–43px (randomly generated)</li>
   <li>Has side arms with spines for visual flair</li>
   <li>Weight at base speed: 25% of spawns</li>
   <li>Weight at high speed (&gt;7): 15%</li>
@@ -6627,8 +6190,9 @@ document.addEventListener('DOMContentLoaded', () => {
   <li>Width: 36px</li>
   <li>Height: 18px</li>
   <li>Large wide obstacle — must jump over it entirely</li>
-  <li>Only appears at very high speeds (&gt;9)</li>
-  <li>Weight at very high speed (&gt;9): 30% of spawns</li>
+  <li>Weight at base speed: 15% of spawns</li>
+  <li>Weight at high speed (&gt;7): 15%</li>
+  <li>Weight at very high speed (&gt;9): 30% (dominant alongside rocks)</li>
 </ul>
 <h3>Air-Based Obstacles</h3>
 <h4>Jet</h4>
@@ -6664,7 +6228,7 @@ document.addEventListener('DOMContentLoaded', () => {
   <li>Height: 12px</li>
   <li>Moves in a sinusoidal wave pattern (amplitude ~30px, period ~2 seconds)</li>
   <li>Has spinning propeller arms and a pulsing red light</li>
-  <li><strong>Always fatal</strong> — even during a stumble</li>
+  <li>Fatal on contact — but unlike jets and falling rocks, it CAN be knocked aside while stumbling</li>
 </ul>
 <h3>Spawn System</h3>
 <h4>Interval Calculation</h4>
@@ -6677,12 +6241,19 @@ document.addEventListener('DOMContentLoaded', () => {
 <h4>Random Variance</h4>
 <p>A ±25% random variance is added to the interval, making obstacle spacing feel more natural and less predictable.</p>
 <h4>Weight-Based Type Selection</h4>
-<p>Obstacle types are selected using weighted random selection. The weights shift dramatically based on speed:</p>
+<p>Ground obstacle types are selected using weighted random selection. The weights shift dramatically based on speed:</p>
 <table>
-  <tr> <th>Speed Range</th> <th>Cactus-small</th> <th>Cactus-large</th> <th>Rock</th> <th>Car</th> <th>Jet</th> <th>Falling Rock</th> <th>Drone</th></tr>
-  <tr> <td>Base (5)</td> <td>35%</td> <td>25%</td> <td>25%</td> <td>—</td> <td>—</td> <td>10%</td> <td>—</td></tr>
-  <tr> <td>High (&gt;7)</td> <td>25%</td> <td>15%</td> <td>45%</td> <td>—</td> <td>15%</td> <td>10%</td> <td>—</td></tr>
-  <tr> <td>Very High (&gt;9)</td> <td>20%</td> <td>10%</td> <td>40%</td> <td>30%</td> <td>15%</td> <td>8%</td> <td>8%</td></tr>
+  <tr> <th>Speed Range</th> <th>Cactus-small</th> <th>Cactus-large</th> <th>Rock</th> <th>Car</th></tr>
+  <tr> <td>Base (5)</td> <td>35%</td> <td>25%</td> <td>25%</td> <td>15%</td></tr>
+  <tr> <td>High (&gt;7)</td> <td>25%</td> <td>15%</td> <td>45%</td> <td>15%</td></tr>
+  <tr> <td>Very High (&gt;9)</td> <td>20%</td> <td>10%</td> <td>40%</td> <td>30%</td></tr>
+</table>
+<p>Air obstacles spawn independently of the ground-type roll, as a chance per ground-obstacle spawn:</p>
+<table>
+  <tr> <th>Air obstacle</th> <th>Unlocks at</th> <th>Chance per spawn</th></tr>
+  <tr> <td>Jet</td> <td>Speed &gt; 7</td> <td>15%</td></tr>
+  <tr> <td>Falling rock</td> <td>Speed &gt; 6</td> <td>10%</td></tr>
+  <tr> <td>Drone</td> <td>Speed &gt; 8</td> <td>8%</td></tr>
 </table>
 <hr class="line-sep">
 <h2>Special Mechanics</h2>
@@ -6748,7 +6319,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <p><strong>Trigger conditions:</strong></p>
 <ul>
   <li>Every 30–60 seconds of gameplay (converted to frames: 1800–3600 frames at 60fps)</li>
-  <li>Randomly scheduled with a grace period (5–8 seconds after game start before first stumble)</li>
+  <li>Randomly scheduled with a grace period (50–80 seconds after game start before the first stumble)</li>
 </ul>
 <p><strong>Visual effects:</strong></p>
 <ul>
@@ -6760,8 +6331,8 @@ document.addEventListener('DOMContentLoaded', () => {
 <p><strong>During stumble — obstacle interactions:</strong></p>
 <ul>
   <li><strong>Ground obstacles</strong> (cactus-small, cactus-large, rock, car): Knocked aside for +100 points each, with obstacle-type-specific particle explosions</li>
-  <li><strong>Air-based obstacles</strong> (jet, falling-rock, drone): Always fatal — cannot knock these away</li>
-  <li>Rolling boulder: Cannot knock this away (treated as falling-rock type)</li>
+  <li><strong>Jets and falling rocks/rolling boulders</strong>: Always fatal — cannot be knocked aside</li>
+  <li><strong>Drones</strong>: Knocked aside like a ground obstacle (+100 points) — the one air obstacle that yields to a stumble</li>
 </ul>
 <h3>Backflip</h3>
 <p><strong>Trigger conditions:</strong></p>
@@ -6820,15 +6391,16 @@ document.addEventListener('DOMContentLoaded', () => {
   <tr> <td>75%+</td> <td>luck-cap</td> <td>Bright green with glow</td> <td>Full cap — maximum luck</td></tr>
 </table>
 <h3>Recharge Rate (per second)</h3>
-<p>The recharge rate <strong>decreases over time</strong> since the last luck change:</p>
+<p>The recharge rate <strong>interpolates between breakpoints</strong> based on time since the last luck change:</p>
 <table>
   <tr> <th>Time Since Last Change</th> <th>Recharge Rate</th></tr>
-  <tr> <td>0–5 seconds</td> <td>3.0%/sec</td></tr>
-  <tr> <td>5–10 seconds</td> <td>2.0%/sec (linear interpolation)</td></tr>
-  <tr> <td>10–20 seconds</td> <td>1.0%/sec (linear interpolation)</td></tr>
-  <tr> <td>20–30 seconds</td> <td>0.5%/sec (linear interpolation)</td></tr>
+  <tr> <td>0 seconds</td> <td>0.3%/sec (start)</td></tr>
+  <tr> <td>5 seconds</td> <td>3.0%/sec (peak)</td></tr>
+  <tr> <td>10 seconds</td> <td>2.0%/sec</td></tr>
+  <tr> <td>20 seconds</td> <td>1.0%/sec</td></tr>
   <tr> <td>30+ seconds</td> <td>0.5%/sec (steady state)</td></tr>
 </table>
+<p>Between breakpoints the rate lerps linearly (e.g. 0–5s ramps 0.3 → 3.0%/sec).</p>
 <p><strong>Sub-integer accumulator:</strong> The system tracks fractional recharge amounts internally to avoid losing small increments when the value is below 1% of a full percentage point.</p>
 <h3>Instant Boosts</h3>
 <ul>
@@ -6864,7 +6436,6 @@ document.addEventListener('DOMContentLoaded', () => {
 <h3>Near-Miss Bonus</h3>
 <ul>
   <li><strong>+50 points</strong> per near miss</li>
-  <li>Score breakdown tracked separately (<code>nearMissScore</code>)</li>
 </ul>
 <h3>Property Damage Bonus</h3>
 <ul>
@@ -6904,14 +6475,14 @@ document.addEventListener('DOMContentLoaded', () => {
 <h3>Cloud System</h3>
 <ul>
   <li><strong>4 clouds</strong> with random positions, widths (35–75px), and speeds (0.2–0.8)</li>
-  <li>Move slower at higher game speeds (relative to the ground)</li>
+  <li>Always drift much slower than the ground (parallax); their absolute speed scales with game speed</li>
   <li>Visible only during daytime phases (alpha based on star alpha)</li>
 </ul>
 <h3>Speed Lines</h3>
 <ul>
   <li><strong>6 horizontal lines</strong> that appear when speed exceeds 7</li>
   <li>Lines scroll leftward from their current position</li>
-  <li>Length increases with speed (base 30px + (speed - 7) * 10px)</li>
+  <li>Length increases with speed (base 40px + (speed - 7) * 10px)</li>
   <li>Opacity varies by line (0.05–0.13)</li>
 </ul>
 <hr class="line-sep">
@@ -6949,17 +6520,17 @@ document.addEventListener('DOMContentLoaded', () => {
 <h3>Game Over Screen Layout</h3>
 <pre><code>┌─────────────────────────────────────────┐
 │           [OBSTACLE COUNT TABLE]         │  ← Top center: icons + counts
-│    NEAR MISSES   DISTANCE               │  ← Top-left / Top-right blocks
-│ PROPERTY DAMAGE  MAX SPEED              │  ← (4 items each)
+│    NEAR MISSES   DISTANCE               │  ← Top-left (3 items) / Top-right (2 items)
+│ PROPERTY DAMAGE  MAX SPEED              │
 │  DUMB LUCK                                │
 │                                           │
 │              GAME OVER                    │  ← Center: big red text
 │          [NEW HIGH SCORE BADGE]           │
-│         ── Score breakdown ──             │
 │                                           │
-│    RUN TIME      TOTAL JUMPS            │  ← Bottom-left / Bottom-right blocks
-│ AIR TIME        DOUBLE JUMPS              │  ← (3 items each)
+│    RUN TIME      TOTAL JUMPS            │  ← Bottom-left (3) / Bottom-right (3)
+│ AIR TIME        DOUBLE JUMPS              │
 │ AIR %           IGNORED JUMPS            │
+│      press space or tap to restart       │  ← Restart hint
 └─────────────────────────────────────────┘
 </code></pre>
 <h3>Corner Blocks</h3>
@@ -7024,12 +6595,14 @@ document.addEventListener('DOMContentLoaded', () => {
   <li>Speed lines visible above speed 7</li>
 </ul>
 <h3>Obstacle Weight Shifts by Speed</h3>
+<p>Ground-type weights (per spawn):</p>
 <table>
-  <tr> <th>Speed</th> <th>Cactus-small</th> <th>Cactus-large</th> <th>Rock</th> <th>Car</th> <th>Jet</th> <th>F.Rock</th> <th>Drone</th></tr>
-  <tr> <td>5</td> <td>35%</td> <td>25%</td> <td>25%</td> <td>—</td> <td>—</td> <td>10%</td> <td>—</td></tr>
-  <tr> <td>7</td> <td>25%</td> <td>15%</td> <td>45%</td> <td>—</td> <td>15%</td> <td>10%</td> <td>—</td></tr>
-  <tr> <td>9</td> <td>20%</td> <td>10%</td> <td>40%</td> <td>30%</td> <td>15%</td> <td>8%</td> <td>8%</td></tr>
+  <tr> <th>Speed</th> <th>Cactus-small</th> <th>Cactus-large</th> <th>Rock</th> <th>Car</th></tr>
+  <tr> <td>5</td> <td>35%</td> <td>25%</td> <td>25%</td> <td>15%</td></tr>
+  <tr> <td>7</td> <td>25%</td> <td>15%</td> <td>45%</td> <td>15%</td></tr>
+  <tr> <td>9</td> <td>20%</td> <td>10%</td> <td>40%</td> <td>30%</td></tr>
 </table>
+<p>Air-obstacle chance per spawn: jet 15% (speed &gt; 7), falling rock 10% (speed &gt; 6), drone 8% (speed &gt; 8).</p>
 <h3>Key Balance Decisions</h3>
 <ol>
   <li><strong>Airborne scoring penalty (10%)</strong> — encourages staying on the ground, making near-misses more valuable for scoring</li>
@@ -7039,7 +6612,7 @@ document.addEventListener('DOMContentLoaded', () => {
   <li><strong>Record-breaking state removes passive luck</strong> — pure skill mode, making high-score runs genuinely challenging</li>
   <li><strong>Near-miss cooldown (600ms)</strong> — prevents spamming near-misses on the same obstacle for free score</li>
   <li><strong>Falling rock → rolling boulder sequence</strong> — provides visual warning before the danger arrives, giving the player a moment to react</li>
-  <li><strong>Air obstacles are always fatal</strong> — even during stumble, they cannot be knocked aside, ensuring the game doesn't become too easy at high speeds</li>
+  <li><strong>Jets and falling rocks are always fatal</strong> — even during stumble they cannot be knocked aside (drones are the exception — they yield to a stumble), keeping high-speed play dangerous without making it hopeless</li>
 </ol>
 <!-- END DONKEY-GAMEPLAY.md -->
     </div>

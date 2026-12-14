@@ -101,12 +101,6 @@ body {
   border-color: rgba(120, 160, 255, 0.55);
   color: #cfe0ff;
 }
-.btn-primary {
-  background: rgba(70,130,255,0.3);
-  border-color: rgba(70,130,255,0.5);
-  font-size: 1rem;
-  padding: 0.6rem 1.2rem;
-}
 
 /* ===== RADAR OVERLAY COMBO BOX ===== */
 #radar-overlay-select {
@@ -278,40 +272,6 @@ body {
   box-shadow: 0 0 8px rgba(100, 200, 100, 0.2);
 }
 
-/* Source toggle button */
-#source-toggle {
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-#source-toggle.nws {
-  background: rgba(70, 130, 255, 0.3);
-  border-color: rgba(70, 130, 255, 0.5);
-}
-
-#source-toggle.nws:hover {
-  background: rgba(70, 130, 255, 0.4);
-}
-
-#source-toggle.loading {
-  animation: spin 1s linear infinite;
-}
-
-#source-toggle.disabled {
-  background: rgba(128,128,128,0.1);
-  border-color: rgba(128,128,128,0.2);
-  color: rgba(255,255,255,0.3);
-  cursor: not-allowed;
-}
-
-#source-toggle.disabled:hover {
-  background: rgba(128,128,128,0.1);
-}
-
-#source-toggle.disabled:active {
-  transform: none;
-}
-
 /* ===== CITY GRID ===== */
 /* auto-fill + minmax: column count adapts to the viewport width, so cards
    wrap to new rows instead of overflowing the page edge. (A fixed
@@ -330,64 +290,10 @@ body {
   .city-grid { grid-template-columns: 1fr; max-width: 400px; margin: 0 auto; }
 }
 
-/* ===== MODAL ===== */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  backdrop-filter: blur(4px);
-}
-.modal-overlay.hidden { display: none; }
-.modal-card {
-  background: rgba(255,255,255,0.06);
-  backdrop-filter: blur(16px) saturate(180%);
-  border: 1px solid rgba(255,255,255,0.1);
-  border-radius: 16px;
-  padding: 2rem;
-  min-width: 320px;
-  animation: fadeInUp 0.3s ease;
-}
-.modal-card h2 {
-  font-size: 1.2rem;
-  margin-bottom: 1rem;
-}
-.modal-card input {
-  width: 100%;
-  padding: 0.6rem 0.8rem;
-  border: 1px solid rgba(255,255,255,0.2);
-  border-radius: 8px;
-  background: rgba(0,0,0,0.3);
-  color: #fff;
-  font-size: 1rem;
-  margin-bottom: 0.8rem;
-  outline: none;
-}
-.modal-card input:focus {
-  border-color: rgba(70,130,255,0.6);
-}
-.modal-card .btn {
-  width: 100%;
-}
-
-/* ===== LOADING ===== */
-.loading-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3rem;
-  color: rgba(255,255,255,0.5);
-  font-size: 1rem;
-}
-
 /* ===== GLOW FOR HEADER TEXT ===== */
 .city-name,
 .city-state,
-.current-temp-inline,
-.info-val {
+.current-temp-inline {
   text-shadow: 0 0 10px rgba(255,255,255,0.5), 0 0 20px rgba(255,255,255,0.2);
 }/* ===== CARD-COMPONENTS - Card-related display components ===== */
 
@@ -598,15 +504,6 @@ body {
   transition: opacity 0.3s ease;
 }
 
-.sensor-item.hidden {
-  opacity: 0;
-  pointer-events: none;
-  height: 0;
-  padding: 0;
-  margin: 0;
-  overflow: hidden;
-}
-
 /* Location item - wider to accommodate combined coords */
 .sensor-location {
   flex-basis: auto;
@@ -630,14 +527,6 @@ body {
   font-weight: 600;
   color: rgba(255,255,255,0.85);
   white-space: nowrap;
-}
-
-.sensor-value.hot {
-  color: #ff8c42;
-}
-
-.sensor-value.cool {
-  color: #6cb4ee;
 }
 
 .sensor-icon {
@@ -717,10 +606,6 @@ body {
   letter-spacing: 0.02em;
   text-align: right;
 }
-.city-meta {
-  font-size: 0.7rem;
-  color: rgba(255,255,255,0.45);
-}
 .current-temp-inline {
   font-size: 2.4rem;
   font-weight: 700;
@@ -740,27 +625,6 @@ body {
   z-index: 0;
 }
 
-.current-weather {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 0.8rem;
-}
-.weather-icon {
-  width: 56px;
-  height: 56px;
-  flex-shrink: 0;
-}
-.current-temp {
-  font-size: 2.8rem;
-  font-weight: 700;
-  line-height: 1;
-}
-.current-weather-meta {
-  font-size: 0.8rem;
-  color: rgba(255,255,255,0.55);
-}
-
 /* Source badge */
 .source-badge {
   display: inline-block;
@@ -774,45 +638,11 @@ body {
   vertical-align: middle;
   line-height: 1;
 }
-.source-badge.enhanced {
-  background: rgba(70, 130, 255, 0.3);
-  color: rgba(255, 255, 255, 0.8);
-  border: 1px solid rgba(70, 130, 255, 0.4);
-}
 .source-badge.open-meteo {
   background: rgba(100, 200, 100, 0.3);
   color: rgba(255, 255, 255, 0.8);
   border: 1px solid rgba(100, 200, 100, 0.4);
 }
-
-/* Details row: HIGH / LOW / ☀️ / 🌙 */
-.info-row {
-  display: flex;
-  gap: 0.4rem;
-  margin-bottom: 0.8rem;
-  padding: 0.45rem 0.6rem;
-  background: rgba(0,0,0,0.12);
-  border-radius: 8px;
-}
-.info-item {
-  flex: 1;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-}
-.info-label {
-  font-size: 0.6rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255,255,255,0.4);
-}
-.info-val {
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-.info-val.hot { color: #ff8c42; }
-.info-val.cool { color: #6cb4ee; }
 
 /* Details Grid */
 .details-grid {
@@ -857,28 +687,6 @@ body {
 .aqi-good { background: rgba(76,175,80,0.3); color: #81c784; }
 .aqi-moderate { background: rgba(255,193,7,0.3); color: #ffd54f; }
 .aqi-unhealthy { background: rgba(244,67,54,0.3); color: #e57373; }
-
-/* High/Low + Sun */
-.high-low-section {
-  margin-bottom: 0.8rem;
-  padding: 0.5rem;
-  background: rgba(0,0,0,0.15);
-  border-radius: 8px;
-}
-.high-low-row {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 0.3rem;
-}
-.high-label { color: #ff8c42; font-weight: 700; }
-.low-label  { color: #6cb4ee; font-weight: 700; }
-.high-val, .low-val { font-weight: 700; }
-.sun-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.75rem;
-  color: rgba(255,255,255,0.55);
-}
 
 /* Hourly Forecast */
 .hourly-section {
@@ -964,91 +772,13 @@ body {
   margin-top: 0.05rem;
 }
 
-/* Canvas Charts */
-.charts-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  margin-bottom: 0.8rem;
-}
-.chart-title {
-  font-size: 0.6rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: rgba(255,255,255,0.4);
-  margin-bottom: 0.15rem;
-}
+/* Canvas chart (merged + ghost overlay canvases) */
 .chart-canvas {
   width: 100%;
   height: 100px;
   display: block;
   border-radius: 8px;
   background: rgba(0,0,0,0.12);
-}
-
-/* Chart stats row */
-.chart-stats-row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.3rem 0.4rem;
-  margin-bottom: 0.3rem;
-  background: rgba(0,0,0,0.15);
-  border-radius: 8px;
-}
-.chart-stats-row .stat {
-  flex: 1;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 0.05rem;
-}
-.chart-stats-row .stat-label {
-  font-size: 0.55rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255,255,255,0.35);
-}
-.chart-stats-row .stat-val {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: rgba(255,255,255,0.9);
-}
-
-/* Overlaid charts container */
-.overlaid-charts {
-  position: relative;
-  width: 100%;
-  height: 80px;
-  margin-bottom: 0.4rem;
-}
-.overlaid-charts canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 8px;
-}
-
-/* Charts group below header */
-.charts-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  margin-bottom: 0.6rem;
-}
-.chart-row {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-.chart-row-title {
-  font-size: 0.55rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255,255,255,0.4);
-  padding: 0 0.2rem;
 }
 
 /* Combined chart */
@@ -1253,20 +983,6 @@ body.nws-ghost-off .hour-nws {
   justify-content: center;
   min-height: 80px;
   gap: 0.2rem;
-}
-
-/* Loading state for cards that have some data but not all */
-.city-card.loading-om {
-  opacity: 0.6;
-}
-
-.city-card.loading-nws {
-  opacity: 0.7;
-}
-
-/* Transition animation when OM data arrives - fade in weather content */
-.city-card.transitioning-to-full {
-  transition: opacity 0.3s ease, background 1s ease;
 }/* ===== INTERACTIVE - Interactive elements and visual effects ===== */
 
 /* ===== SVG WEATHER ICONS - LOUD & ANIMATED ===== */
@@ -1341,20 +1057,6 @@ body.nws-ghost-off .hour-nws {
   50% { transform: translateX(0); }
 }
 
-.weather-icon-animated .icon-bolt {
-  animation: icon-flash 2s ease-in-out infinite;
-}
-
-@keyframes icon-flash {
-  0%, 100% { opacity: 1; }
-  48% { opacity: 1; }
-  50% { opacity: 0.3; }
-  52% { opacity: 1; }
-  70% { opacity: 1; }
-  72% { opacity: 0.4; }
-  74% { opacity: 1; }
-}
-
 /* ===== WIND COMPASS ===== */
 .wind-compass {
   display: inline-flex;
@@ -1369,19 +1071,6 @@ body.nws-ghost-off .hour-nws {
   width: 20px;
   height: 20px;
   position: relative;
-}
-.wind-compass .compass-dial svg {
-  width: 20px;
-  height: 20px;
-  display: block;
-}
-.wind-compass .compass-needle {
-  transform-origin: 10px 10px;
-  animation: needle-pulse 2s ease-in-out infinite;
-}
-@keyframes needle-pulse {
-  0%, 100% { opacity: 0.8; }
-  50% { opacity: 1; }
 }
 
 /* ===== NETWORK OUTAGE PANEL ===== */
@@ -1619,16 +1308,6 @@ body.nws-ghost-off .hour-nws {
   border-radius: 2px;
   transition: none;
 }
-
-/* ===== RADAR CARD WRAPPER ===== */
-.radar-card-wrapper {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  padding: 1rem 2rem 2rem;
-}
-
-/* Radar overlay select styles are in layout.css (#radar-overlay-select) */
 
 /* ===== RADAR OVERLAY COMBO BOX ===== */
 .radar-overlay-select {
@@ -1873,34 +1552,6 @@ body.nws-ghost-off .hour-nws {
   text-align: center;
 }
 
-.ds-highscore {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.3rem;
-  margin-bottom: 1rem;
-  padding: 0.4rem 0.8rem;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.ds-highscore-label {
-  font-size: 0.6rem;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.3);
-  letter-spacing: 0.1em;
-}
-
-.ds-highscore-val {
-  font-size: 0.9rem;
-  font-weight: 900;
-  color: rgba(255, 255, 255, 0.6);
-  letter-spacing: 0.08em;
-  font-family: 'Courier New', 'Lucida Console', monospace;
-  text-shadow: 0 0 6px rgba(255, 255, 255, 0.1);
-}
-
 .ds-controls {
   margin-bottom: 0.7rem;
 }
@@ -1977,17 +1628,6 @@ body.nws-ghost-off .hour-nws {
 @keyframes gameoverPulse {
   0%, 100% { text-shadow: 0 0 20px rgba(224, 85, 85, 0.6), 0 0 40px rgba(224, 85, 85, 0.3), 0 0 60px rgba(224, 85, 85, 0.15); }
   50% { text-shadow: 0 0 30px rgba(224, 85, 85, 0.8), 0 0 50px rgba(224, 85, 85, 0.4), 0 0 80px rgba(224, 85, 85, 0.2); }
-}
-
-/* Score — prominent but not overpowering the GAME OVER text */
-.donkey-gameover-score {
-  font-size: 1.2rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: rgba(255, 255, 255, 0.6);
-  margin-bottom: 0.6rem;
-  font-family: 'Courier New', 'Lucida Console', monospace;
-  text-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
 }
 
 /* New high score badge — clean, compact */
@@ -2380,16 +2020,6 @@ body.nws-ghost-off .hour-nws {
   text-shadow: 0 0 12px rgba(74, 222, 128, 0.6), 0 0 24px rgba(74, 222, 128, 0.3);
 }
 
-.donkey-snarky-message.snarky-red {
-  color: #e05555;
-  text-shadow: 0 0 12px rgba(224, 85, 85, 0.6), 0 0 24px rgba(224, 85, 85, 0.3);
-}
-
-.donkey-snarky-message.snarky-yellow {
-  color: #f59e0b;
-  text-shadow: 0 0 12px rgba(245, 158, 11, 0.6), 0 0 24px rgba(245, 158, 11, 0.3);
-}
-
 .donkey-snarky-message.snarky-blue {
   color: #60a5fa;
   text-shadow: 0 0 12px rgba(96, 165, 250, 0.6), 0 0 24px rgba(96, 165, 250, 0.3);
@@ -2508,17 +2138,6 @@ body.nws-ghost-off .hour-nws {
 
 .donkey-luck-fill.nearmiss-flash {
   animation: nearMissFlashPulse 0.6s ease-out;
-}
-
-/* Double-jump fail — brief red flash during shake */
-@keyframes doubleJumpFailFlash {
-  0% { background: linear-gradient(90deg, #ef4444, #dc2626); box-shadow: 0 0 12px rgba(239, 68, 68, 0.6), inset 0 0 6px rgba(255, 100, 100, 0.3); }
-  50% { background: linear-gradient(90deg, #ef4444, #dc2626); box-shadow: 0 0 20px rgba(239, 68, 68, 0.8), inset 0 0 10px rgba(255, 100, 100, 0.4); }
-  100% { background: linear-gradient(90deg, #ef4444, #dc2626); box-shadow: 0 0 8px rgba(239, 68, 68, 0.4), inset 0 0 4px rgba(255, 100, 100, 0.2); }
-}
-
-.donkey-luck-fill.doublejump-fail {
-  animation: doubleJumpFailFlash 0.3s ease-out;
 }
 /* ===== ABOUT PANEL — VT100 TERMINAL STYLE ===== */
 
@@ -2641,17 +2260,6 @@ body.nws-ghost-off .hour-nws {
   border-radius: 0;
   padding: 1.2rem 1.4rem;
   z-index: 2;
-}
-
-/* Content area — the VT100 terminal panel */
-.about-panel-content {
-  position: relative;
-  color: #33ff33;
-  font-family: 'Courier New', 'Lucida Console', 'Consolas', monospace;
-  font-size: 0.85rem;
-  line-height: 1.65;
-  padding: 1.2rem 1.4rem;
-  text-shadow: 0 0 8px rgba(51, 255, 51, 0.35), 0 0 2px rgba(51, 255, 51, 0.2);
 }
 
 /* Scanline overlay */
@@ -2934,7 +2542,6 @@ body.nws-ghost-off .hour-nws {
    </div>
    <button id="refresh-btn" class="btn btn-small" title="Refresh data">⟳</button>
    <button id="game-btn" class="btn btn-small" title="Donkey Runner Minigame">🫏</button>
-   <button id="fullscreen-btn" class="btn btn-small" title="Toggle fullscreen" style="display:none;">⛶</button>
     <button id="nws-ghost-btn" class="btn btn-small btn-toggle-on" title="Toggle NWS comparison section" aria-pressed="true">NWS</button>
   <span id="user-location" class="location-display"></span>
   <select id="debug-location-select" class="btn btn-small debug-location-select" title="Select test location">
@@ -2975,10 +2582,10 @@ body.nws-ghost-off .hour-nws {
 <h2>Features</h2>
 <ul>
   <li>Multiple city monitoring in a responsive grid layout (up to 6 cities — <code>MAX_CITIES</code> in <code>js/constants.js</code>)</li>
-  <li>Dual data source architecture: Open-Meteo as base for all cities, NWS as supplemental where available (enhanced mode)</li>
+  <li>Dual data source architecture: Open-Meteo as base for all cities, NWS as supplemental overlay where available</li>
   <li>Weather data from Open-Meteo API (temperature, humidity, wind, precipitation, UV index, visibility, surface pressure, air quality, 24-hour hourly forecast) + NWS API (current conditions, hourly forecast)</li>
-  <li>Radar imagery from NOAA/NCEP GeoServer WMS — selectable overlay layers (default: QCD Composite Reflectivity) displayed as a page background with white-to-transparent processing</li>
-  <li><strong>Radar Marker Toggle</strong> — Click the 👁 button (next to the radar overlay selector) to switch between city cards and small map markers overlaid on the radar image. City cards animate outward from their positions while markers fade in at their exact geographic locations. Markers are pixel-perfect, centered on the user's location, and positioned using percentage-based coordinates within a 512×512 container scaled to match the background image. City names and distances are always visible on markers; hover reveals additional info. Background weather updates continue uninterrupted in either view.</li>
+  <li>Radar imagery from NOAA/NCEP GeoServer WMS — selectable overlay layers (default: QCD Composite Reflectivity) displayed as a page background; frames are requested with <code>TRANSPARENT=TRUE</code> for real alpha (with a white-key fallback for proxies that strip it)</li>
+  <li><strong>Radar Marker Toggle</strong> — Click the 👁 button (next to the radar overlay selector) to switch between city cards and small map markers overlaid on the radar image. City cards animate outward from their positions while markers fade in at their exact geographic locations. Markers are pixel-perfect, centered on the user's location, and positioned using percentage-based coordinates within a 512×512 container scaled to match the background image. City names are always visible on markers; hovering reveals each city's distance. Background weather updates continue uninterrupted in either view.</li>
   <li>localStorage-based caching with configurable TTLs per data type (15 min for weather/AQI/nearby, 24h for IP location) and LRU eviction (default: 500 entries per type)</li>
   <li>Nearby city discovery via Nominatim with bearing-based diversity selection (automatic display of up to 6 nearest cities, search-radius expansion when results are short)</li>
   <li>°F/°C unit toggle with debouncing</li>
@@ -2987,14 +2594,14 @@ body.nws-ghost-off .hour-nws {
   <li>Automatic API retry with exponential backoff for network resilience (Open-Meteo: 3 retries, 1s/2s/4s; NWS rate-limit responses: 2s/4s/8s)</li>
   <li>Automatic geolocation via browser Geolocation API, falling back to ipinfo.io IP-based lookup</li>
   <li>Wind compass display with directional arrows</li>
-  <li>Day/night aware UI theming (dynamic city backgrounds based on current weather code)</li>
+  <li>Dynamic city card backgrounds keyed to the current weather code (WMO gradient table)</li>
   <li>Debug location quick-select dropdown for common test locations</li>
   <li>Particle canvas background animation</li>
   <li>Network outage detection on initial load with comical animated error panel, progress bar, and auto-retry cycle</li>
   <li><strong>Local Sensor Bar</strong> — Real-time local weather station data display (temperature, feels-like, dewpoint, wind speed/gust/direction, humidity, pressure, GPS coordinates, UV index, visibility, rainfall, solar radiation, soil moisture) with auto-refresh and TTL expiry</li>
   <li><strong>Ghost Chart Overlay</strong> — When NWS data is available, parallel NWS data shown as blue-tinted ghost elements: ghost temperature, ghost weather icon, ghost details grid values, ghost hourly forecast, and ghost merged chart canvas</li>
-  <li><strong>Cross-source Data Model</strong> — Three states: <code>open-meteo</code> (OM-only), <code>nws</code> (NWS-only), <code>enhanced</code> (OM base + NWS supplemental). Field-level merging where missing OM fields are filled from NWS cache and vice versa</li>
-  <li><strong>Donkey Runner Minigame</strong> — Chrome dinosaur-style endless runner with extensive features: animated donkey character, backflip on rare jumps, double-jump with fart sound effect, stumble mechanic (donkey trips for 2 seconds), property damage bonus (+100 points when knocking obstacles while stumbling), near-miss detection (+50 points), snarky message system (50+ messages across 20 event types), procedural sound effects (jump, double-jump/fart, game over, milestone, near-miss, land, ceiling), day/night cycle, air-based obstacles (jet, falling rock, drone), obstacle count tracking on game over screen with SVG icons, post-game stats breakdown (run time, air time, jump stats), corner stat blocks, sound toggle with localStorage persistence</li>
+  <li><strong>Cross-source Data Model</strong> — Open-Meteo is always the base source; NWS data is attached per city where coverage exists and rendered as the ghost overlay. Field-level merging where missing OM fields are filled from NWS cache and vice versa</li>
+  <li><strong>Donkey Runner Minigame</strong> — Chrome dinosaur-style endless runner with extensive features: animated donkey character, backflip on rare jumps, double-jump with fart sound effect, stumble mechanic (donkey trips for 2 seconds), property damage bonus (+100 points when knocking obstacles while stumbling), near-miss detection (+50 points), snarky message system (45 messages across 19 event types), procedural sound effects (jump, double-jump/fart, game over, milestone, near-miss, land, ceiling), day/night cycle, air-based obstacles (jet, falling rock, drone), obstacle count tracking on game over screen with SVG icons, post-game stats breakdown (run time, air time, jump stats), corner stat blocks, sound toggle with localStorage persistence</li>
   <li><strong>Donkey Runner cheat system</strong> — four toggleable cheats via the "Donkey Cheats" button (god mode, luck floor at 25%, no dumb-luck score penalty, unlimited double-jump); state persists in localStorage (<code>donkey_cheats</code>)</li>
   <li><strong>About Panel</strong> — Click the <code>?</code> button in the header to open a floating VT100-terminal-styled panel with green-on-black CRT styling, scanline effects, and flicker animation. The panel renders the full README.md content (headings, lists, tables, code blocks) parsed at build time by <code>build.js</code>, so it works perfectly from <code>file:///</code> with zero fetch/XHR/CORS. Styled to match the Donkey Runner game panel aesthetic with a close button.</li>
   <li>Zero external dependencies — pure vanilla HTML/CSS/JS</li>
@@ -3051,16 +2658,16 @@ npm run build      # or: node build.js
   <li><strong>card-components.css</strong> — card display components (city card, hourly forecast, canvas charts)</li>
   <li><strong>donkey-runner.css</strong> — minigame panel styling &amp; animations (see <strong>Donkey Runner Minigame</strong> feature)</li>
   <li><strong>interactive.css</strong> — interactive elements (SVG weather icons, network outage panel)</li>
-  <li><strong>layout.css</strong> — core layout &amp; structural styles (header, city grid, modal, loading, text glow)</li>
+  <li><strong>layout.css</strong> — core layout &amp; structural styles (header, city grid, radar controls, text glow)</li>
   <li><strong>main.css</strong> — entry point (imports all modular CSS)</li>
 </ul>
 <h3>js/ (loaded in this order by index.html — order matters)</h3>
 <ul>
-  <li><strong>api-nws.js</strong> — NWS API client: gridpoint current conditions + hourly forecast, snowfall/ice accumulation parsing, sky cover, cross-source lookup with rate limiting and exponential backoff on 429/400. Observation-station / latest-observation / zone-alert / zone-forecast fetchers are implemented (Steps 5–8) but not yet wired into the UI.</li>
+  <li><strong>api-nws.js</strong> — NWS API client: gridpoint current conditions + hourly forecast, cross-source lookup with rate limiting and exponential backoff on 429/400. Observation-station / latest-observation / zone-alert / zone-forecast fetchers are implemented (Steps 5–8) but not yet wired into the UI.</li>
   <li><strong>api-openmeteo.js</strong> — Open-Meteo weather/AQI client: consolidated cache keys, batched multi-city fetching, request deduplication, and cross-source NWS fallback.</li>
   <li><strong>api-openstreetmap.js</strong> — Nominatim/OSM nearby city discovery with bearing-based diversity selection.</li>
-  <li><strong>api-radar.js</strong> — NOAA/NCEP GeoServer WMS radar client: multi-overlay fetch with per-layer localStorage caching, GetCapabilities layer discovery, white-to-transparent processing.</li>
-  <li><strong>cache.js</strong> — DataCache: localStorage caching with configurable TTLs per type and LRU eviction, NWS toggle state persistence.</li>
+  <li><strong>api-radar.js</strong> — NOAA/NCEP GeoServer WMS radar client: frame-addressable image fetches with a byte-budgeted localStorage cache, GetCapabilities layer discovery, timeline polling support.</li>
+  <li><strong>cache.js</strong> — DataCache: localStorage caching with configurable TTLs per type and LRU eviction.</li>
   <li><strong>charts.js</strong> — Canvas chart rendering (merged chart, combined chart, ghost NWS overlay charts — see <strong>Ghost Chart Overlay</strong> feature).</li>
   <li><strong>constants.js</strong> — shared constants (WMO codes &amp; gradients).</li>
   <li><strong>donkey-runner.js</strong> — Donkey Runner minigame engine (see <strong>Donkey Runner Minigame</strong> feature for details).</li>
@@ -3068,18 +2675,11 @@ npm run build      # or: node build.js
   <li><strong>local-sensor.js</strong> — Local Sensor Bar data display and configuration (see <strong>Local Sensor Bar</strong> feature).</li>
   <li><strong>main.js</strong> — entry point (app initialization, radar marker toggle, game toggle — see <strong>Radar Marker Toggle</strong> and <strong>Donkey Runner Minigame</strong> features).</li>
   <li><strong>network-monitor.js</strong> — network outage detection, animated error panel, auto-retry.</li>
-  <li><strong>render.js</strong> — DOM rendering (incremental OM/NWS updates, ghost NWS overlay — see <strong>Ghost Chart Overlay</strong> feature).</li>
+  <li><strong>radar-image.js</strong> — radar tile post-processing: majority-filter denoise, gradient-gated edge anti-aliasing, optional unsharp mask, white-background keying (see <strong>Radar</strong> features).</li>
+  <li><strong>radar-motion.js</strong> — DOM-free radar motion numerics: intensity field, Horn–Schunck dense flow, flow blurring, motion-compensated frame warping (exported for Node testing).</li>
+  <li><strong>radar-player.js</strong> — radar animation engine: WMS timeline polling, frame ring buffer, off-loop flow solving, adaptive-FPS render loop.</li>
+  <li><strong>render.js</strong> — DOM rendering (city cards, placeholder cards, ghost NWS overlay elements — see <strong>Ghost Chart Overlay</strong> feature).</li>
   <li><strong>utils.js</strong> — utility functions (unit conversion, haversine, bearing, wind compass, AQI labeling, day/night check, IP-based location, background refresh, unit toggle, location validation with TTL-based expiry).</li>
-</ul>
-<h3>rag-docs/ — reference documentation for external APIs (not bundled into builds)</h3>
-<ul>
-  <li><strong>MET_Norway-api.md</strong> — documentation for the MET Norway API</li>
-  <li><strong>WeatherGov-Radar-API.md</strong> — documentation for the Weather.gov radar endpoints (WMS, metadata)</li>
-  <li><strong>air-quality-api.md</strong> — documentation for the air-quality endpoint</li>
-  <li><strong>alternate-weather-apis.md</strong> — list of alternative weather APIs</li>
-  <li><strong>geocoding-api.md</strong> — documentation for the geocoding endpoint (reference only — the app uses Nominatim)</li>
-  <li><strong>weather-forecast-api.md</strong> — documentation for the weather forecast endpoint</li>
-  <li><strong>weather.gov-api.md</strong> — documentation for the NWS API endpoint</li>
 </ul>
 <h3>Root</h3>
 <ul>
@@ -3117,7 +2717,7 @@ npm run build      # or: node build.js
   <tr> <td>NWS Observation †</td> <td>5 min</td> <td><code>hasw<em>cache</em>nws<em>obs</em>STATION_ID</code></td></tr>
   <tr> <td>NWS Alerts †</td> <td>2 min</td> <td><code>hasw<em>cache</em>nws<em>alerts</em>ZONE_ID</code></td></tr>
   <tr> <td>NWS Zone Forecast †</td> <td>10 min</td> <td><code>hasw<em>cache</em>nws<em>zoneforecast</em>ZONE</code></td></tr>
-  <tr> <td>Radar image</td> <td>5 min</td> <td><code>hasw<em>radar</em>overlay<em>{layer}</em>{lat}_{lon}</code></td></tr>
+  <tr> <td>Radar image</td> <td>6 min fresh / 30 min storage</td> <td><code>hasw<em>radar2</em>{size}<em>{layer}</em>{lat}_{lon}</code></td></tr>
   <tr> <td>WMS capabilities</td> <td>50 min</td> <td><code>hasw<em>radar</em>capabilities</code></td></tr>
 </table>
 <p>† Fetchers are implemented (<code>js/api-nws.js</code> Steps 5–8) but not yet wired into the UI — these cache types are provisioned for that future work.</p>
@@ -3126,17 +2726,16 @@ npm run build      # or: node build.js
 <ul>
   <li><strong>Page refresh is a no-op when cache is fresh.</strong> If localStorage holds an unexpired user location (geolocation or IP), the nearby-cities list for it, and at least one weather/AQI entry, the app skips the connectivity probe and renders entirely from cache — zero API calls until entries pass their TTL.</li>
   <li><strong>Per-source freshness.</strong> Every fetch path checks the cache first and only re-requests entries whose TTL has expired. Background refresh ticks re-run the same cache-aware pipeline; they never bulk-invalidate still-fresh data.</li>
-  <li><strong>Manual ⟳ refresh is explicit.</strong> The header refresh button clears all cached API data (weather/AQI, NWS, nearby cities, IP location, radar images) so it genuinely re-fetches. User preferences (unit, radar overlay choice, NWS toggles, game high score) are preserved.</li>
+  <li><strong>Manual ⟳ refresh is explicit.</strong> The header refresh button clears all cached API data (weather/AQI, NWS, nearby cities, IP location, radar images) so it genuinely re-fetches. User preferences (radar overlay choice, game high score, sound setting) are preserved.</li>
   <li><strong>Connectivity probes are non-metered.</strong> Reachability checks use Google's favicon and Apple's captive-portal detector (opaque <code>no-cors</code> requests) — never a data API — and are skipped entirely when a fresh cache snapshot exists.</li>
   <li><strong>Rate limits honored.</strong> NWS: 1 req/s with burst of 3, exponential backoff on 429/400 (weather.gov signals rate-limit exhaustion with HTTP 400). Open-Meteo AQI: 1 req/s with burst of 3, 429 backoff. Nominatim: ≥1.1 s between requests (OSM usage policy: max 1 req/s). Open-Meteo forecast requests are batched into one call per refresh cycle. Empty Nominatim results are negatively cached (15 min) so remote areas don't re-query on every load.</li>
 </ul>
 <h3>Cross-Source Data Model</h3>
-<p>The app uses a dual-source architecture: Open-Meteo is always the base for all cities, while NWS data is fetched where available as supplemental enhancement. The <code>source</code> field on each city's data indicates its effective source:</p>
+<p>Open-Meteo is always the base source for every city. NWS data is fetched where coverage exists and attached to the city as supplemental data, rendered as the ghost overlay. The <code>source</code> field on each city's data records which service supplied the primary weather payload:</p>
 <table>
   <tr> <th>Source Value</th> <th>Meaning</th></tr>
-  <tr> <td><code>'open-meteo'</code></td> <td>OM-only city (outside NWS coverage or no NWS data)</td></tr>
-  <tr> <td><code>'nws'</code></td> <td>NWS-only city (NWS coverage but no OM data)</td></tr>
-  <tr> <td><code>'enhanced'</code></td> <td>OM base + NWS supplemental (merged data)</td></tr>
+  <tr> <td><code>'open-meteo'</code></td> <td>Open-Meteo supplied the weather payload (the normal case)</td></tr>
+  <tr> <td><code>'nws'</code></td> <td>Open-Meteo was unreachable and the city was served from cached NWS data</td></tr>
 </table>
 <p>When cross-sourcing, the app checks both source caches for missing fields. For example, if NWS doesn't provide UV index or visibility, those fields are filled from OM cache. Cross-source lookups check both the consolidated <code>weatherAqi</code> key and legacy <code>weather</code> key for OM data.</p>
 <h3>Batch Fetching</h3>
@@ -3162,24 +2761,21 @@ npm run build      # or: node build.js
 <p>Additional layers may be discovered via WMS GetCapabilities and added to the combo box.</p>
 <p><strong>"None" option:</strong> When selected, hides the radar image entirely and shows the animated particle canvas background. Radar updates are stopped automatically.</p>
 <h3>Radar Cache Architecture</h3>
-<p>Each radar overlay is cached independently in <code>localStorage</code> with a 5-minute TTL. The cache key pattern is <code>hasw<em>radar</em>overlay<em>{layerName}</em>{lat}<em>{lon}</code>. The cache is pruned on every write to keep at most 8 overlay images (each is a 512×512 PNG data URL), protecting the ~5 MB localStorage quota. GetCapabilities metadata is cached globally under <code>hasw</em>radar_capabilities</code> (it describes the WMS server, not a location) for up to 50 minutes and is only fetched when the user first interacts with the overlay combo box — never on page load.</p>
-<p>Background radar updates use the shortest TTL from all city data (weather, AQI, NWS, and the active radar overlay) to determine the refresh interval — radar images are updated at approximately 80% of their TTL to ensure fresh data. Cached images within their TTL are always served without a network request.</p>
-<h3>NWS Toggle State Persistence</h3>
-<p>The app persists per-city NWS toggle state in localStorage (<code>hasW_nwsActive</code>) — entries are intentionally NOT cleaned up when cities are removed, preserving user preference across removal/re-addition. This has negligible storage impact (~30 bytes per entry).</p>
-<p>Additional <code>localStorage</code> keys used by the app:</p>
+<p>Each radar frame is cached in <code>localStorage</code> under <code>hasw<em>radar2</em>{renderSize}<em>{layer}</em>{lat}<em>{lon}</code> — the render size is part of the key, so bumping <code>RADAR</em>RENDER<em>SIZE</code> invalidates every stored frame instead of serving old-resolution pixels under a new key. Frames are requested as 8-bit PNGs (~240 KB at 1024×1024). A cached frame stays "fresh enough to display" for <code>RADAR</em>CACHE<em>TTL</code> (three source cycles ≈ 6 min); entries are kept up to 30 min (<code>RADAR</em>CACHE<em>STORAGE</em>TTL</code>) so a returning visitor still gets an instant paint, marked old and refreshed immediately. Pruning runs on every write: at most <code>RADAR<em>OVERLAY</em>CACHE<em>MAX</code> (6) entries and a hard <code>RADAR</em>CACHE<em>BUDGET</em>BYTES</code> (2.25 MB) ceiling, oldest-first, protecting the ~5 MB localStorage quota.</p>
+<p>The radar player polls the WMS <code>time</code> dimension on the source's own ~2-minute cadence (plus jitter) and fetches only frames that are actually new — radar is deliberately excluded from the background-refresh TTL calculation, because no app-side interval can make the source produce frames faster than it publishes them. GetCapabilities metadata is cached globally under <code>hasw<em>radar</em>capabilities</code> (it describes the WMS server, not a location) for up to 50 minutes and is only fetched when the user first interacts with the overlay combo box — never on page load.</p>
+<h3>localStorage Keys</h3>
 <table>
   <tr> <th>Key</th> <th>Purpose</th></tr>
   <tr> <td><code>hasw<em>cache</em>*</code></td> <td>Cached API responses (see Caching above)</td></tr>
   <tr> <td><code>hasw<em>lru</em>*</code></td> <td>Per-type LRU key lists (eviction bookkeeping)</td></tr>
-  <tr> <td><code>hasW_nwsActive</code></td> <td>Per-city NWS toggle state (intentionally never cleaned up)</td></tr>
   <tr> <td><code>hasW_donkeyHighScore</code></td> <td>Donkey Runner minigame high score</td></tr>
   <tr> <td><code>donkey_cheats</code></td> <td>Donkey Runner cheat toggles</td></tr>
   <tr> <td><code>donkeySoundEnabled</code></td> <td>Donkey Runner sound preference</td></tr>
   <tr> <td><code>hasw<em>radar</em>overlay</code></td> <td>Currently selected overlay key (e.g. <code>"qcd-composite"</code>)</td></tr>
-  <tr> <td><code>hasw<em>radar</em>overlay_*</code></td> <td>Cached radar overlay images (5-min TTL, max 8)</td></tr>
+  <tr> <td><code>hasw<em>radar2</em>*</code></td> <td>Cached radar frames (6-min fresh TTL, 30-min storage, max 6 entries / 2.25 MB)</td></tr>
   <tr> <td><code>hasw<em>radar</em>capabilities</code></td> <td>WMS GetCapabilities layer metadata (50-min TTL)</td></tr>
 </table>
-<p>To clear all cached API data: browser dev tools → Application → Local Storage → remove keys starting with <code>hasw<em>cache</em></code> or <code>hasw<em>lru</em></code>. User-preference keys (<code>hasw<em>radar</em>overlay</code>, <code>hasW<em>nwsActive</code>, <code>hasW</em>donkeyHighScore</code>, <code>donkey_cheats</code>, <code>donkeySoundEnabled</code>) survive and are restored on the next load.</p>
+<p>To clear all cached API data: browser dev tools → Application → Local Storage → remove keys starting with <code>hasw<em>cache</em></code> or <code>hasw<em>lru</em></code> (the ⟳ refresh button does this for you). User-preference keys (<code>hasw<em>radar</em>overlay</code>, <code>hasW<em>donkeyHighScore</code>, <code>donkey</em>cheats</code>, <code>donkeySoundEnabled</code>) survive and are restored on the next load.</p>
 <h2>Local Sensor Bar</h2>
 <p>The Local Sensor Bar displays real-time data from a local weather station. To configure it:</p>
 <ol>
@@ -3218,7 +2814,7 @@ npm run build      # or: node build.js
   <li><strong>Stumble mechanic</strong> — Donkey trips every 30-60 seconds, can't jump during stumble but can knock obstacles aside</li>
   <li><strong>Property damage bonus</strong> — +100 points when knocking obstacles while stumbling</li>
   <li><strong>Near-miss detection</strong> — +50 points for narrowly dodging tall obstacles</li>
-  <li><strong>Snarky message system</strong> — 50+ messages across 20 event types (start, jump, double-jump, land, near-miss, property damage, game over, high score, etc.)</li>
+  <li><strong>Snarky message system</strong> — 45 messages across 19 event types (start, jump, double-jump, land, near-miss, property damage, stumble, backflip, ceiling, dumb luck, record-break, etc.)</li>
   <li><strong>Procedural sound effects</strong> — Jump, double-jump/fart, game over, milestone, near-miss, land, ceiling impact sounds</li>
   <li><strong>Score milestones</strong> — Flash animation at 1000-point intervals</li>
   <li><strong>Day/night cycle</strong> — 60-second cycle affecting background colors and star visibility</li>
@@ -3232,16 +2828,6 @@ npm run build      # or: node build.js
 </ul>
 <h2>License</h2>
 <p>MIT. (google it yourself &lt;3)</p>
-<h2>Docs</h2>
-<ul>
-  <li><code>rag-docs/MET_Norway-api.md</code> — current information about the MET Norway API</li>
-  <li><code>rag-docs/WeatherGov-Radar-API.md</code> — current information about the Weather.gov radar endpoints (WMS, metadata)</li>
-  <li><code>rag-docs/air-quality-api.md</code> — current information about the air-quality-api</li>
-  <li><code>rag-docs/alternate-weather-apis.md</code> — current information about alternative weather APIs</li>
-  <li><code>rag-docs/geocoding-api.md</code> — current information about the geocoding-api (reference only — not used by this app)</li>
-  <li><code>rag-docs/weather-forecast-api.md</code> — current information about the weather forecast endpoint</li>
-  <li><code>rag-docs/weather.gov-api.md</code> — current information about the NWS API endpoint</li>
-</ul>
 <h2>Aboot</h2>
 <p><code>Half-Assed Solutions</code>™ is a project, ran by Yonneh, to release some "actually kinda useful" things that are developed during random hobby development. Yonneh wears most of the hats in this organization- in fact, he wears all of them; but that's only because he is the sole member. If literally ANYONE more competent was around- he'd be fired.</p>
 <p>This project, and any others tagged with <code>Half-Assed Solutions</code> are completely open-source, and MIT Licensed.</p>
@@ -3313,18 +2899,13 @@ const NEARBY_CACHE_TTL_MS = 600000;
 const MAX_CITIES = 6;
 const MIN_CITY_DISTANCE_MI = 8;
 const HOURLY_FORECAST_SLOTS = 24;
-const CHART_DRAW_DELAY_MS = 400;
 
 // ===== Location Refresh Constants =====
-const IP_LOCATION_REFRESH_MS = 30 * 60 * 1000; // 30 min — check if user's IP changed
-const GEOLOCATION_BACKGROUND_REFRESH_MS = 5 * 60 * 1000; // 5 min — periodically refresh browser location
 const COORD_CHANGE_THRESHOLD_MI = 0.5; // minimum distance change to trigger update (half mile)
 const CHART_RESIZE_DEBOUNCE_MS = 250;
 const TOGGLE_DEBOUNCE_MS = 300;
 const RENDER_ALL_CHART_DELAY_MS = 400;
 const PARTICLE_COUNT = 30;
-const TEMP_GLOBAL_MIN = -40;
-const TEMP_GLOBAL_MAX = 80;
 
 // ===== WMO WEATHER CODES =====
 const WMO_CODES = {
@@ -3461,25 +3042,6 @@ const _nwsRateLimiter = {
 // Rounding factor for cache key generation (~1km accuracy)
 const COORD_ROUND_PRECISION = 100;
 
-// ===== NWS TOGGLE STATE =====
-// Track which cities have NWS data actively displayed (per-city toggle).
-// Entries are intentionally NOT cleaned up when cities are removed — preserves user preference
-// across removal/re-addition. Negligible storage impact (~30 bytes per entry).
-const NWS_ACTIVE_STORAGE_KEY = 'hasW_nwsActive';
-let _nwsActive = {}; // { place_id: boolean }
-
-// Restore NWS toggle state from localStorage on load
-try {
-  const saved = localStorage.getItem(NWS_ACTIVE_STORAGE_KEY);
-  if (saved) _nwsActive = JSON.parse(saved);
-} catch { /* ignore corrupted data */ }
-
-function saveNwsActiveState() {
-  try {
-    localStorage.setItem(NWS_ACTIVE_STORAGE_KEY, JSON.stringify(_nwsActive));
-  } catch { /* ignore storage errors */ }
-}
-
 const DataCache = {
   // Max cache entries per type before LRU eviction
   MAX_ENTRIES_PER_TYPE: 500,
@@ -3579,25 +3141,6 @@ const DataCache = {
       this._setLruList(type, lruList);
     } catch (e) {
       // ignore LRU touch failures
-    }
-  },
-
-  // Check if a cache entry exists and is not expired
-  has(key, type) {
-    try {
-      const raw = localStorage.getItem(`hasw_cache_${key}`);
-      if (!raw) return false;
-      const entry = JSON.parse(raw);
-      if (type != null && entry.type !== type) return false;
-      const ttlKey = type ?? entry.type;
-      const ttl = this.TTL[ttlKey];
-      if (ttl == null) return false; // unknown type — treat as expired, not valid forever
-      if (!entry || Date.now() - entry.timestamp > ttl) return false;
-      _logCounter.hits++;
-      return true;
-    } catch {
-      _logCounter.misses++;
-      return false;
     }
   },
 
@@ -3716,7 +3259,6 @@ function convertTemp(celsius) {
   if (celsius == null || celsius !== celsius) return NaN;
   return unit === 'F' ? toF(celsius) : toC(celsius);
 }
-function tempUnit() { return unit === 'F' ? '°F' : '°C'; }
 
 function escapeHTML(str) {
   if (typeof str !== 'string') return str;
@@ -3809,8 +3351,6 @@ const DEFAULT_LON = -83.95081;
 const IP_API_URL = 'https://ipinfo.io/json';
 const MIN_BACKGROUND_REFRESH_MS = 60 * 1000;
 const BACKGROUND_REFRESH_FRACTION = 0.8;
-// Location refresh intervals defined in constants.js:
-// COORD_CHANGE_THRESHOLD_MI, IP_LOCATION_REFRESH_MS, GEOLOCATION_BACKGROUND_REFRESH_MS
 
 function bearingToCompass(deg) {
   const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -4448,7 +3988,7 @@ async function refresh() {
   // data (weather, AQI, NWS, geocoding, IP/geolocation, radar images) so
   // run() genuinely re-fetches instead of serving localStorage hits.
   // User preferences live under unrelated keys (hasw_radar_overlay choice,
-  // hasW_nwsActive, hasW_donkeyHighScore, donkeySoundEnabled) and survive.
+  // hasW_donkeyHighScore, donkeySoundEnabled) and survive.
   // Rate limiters (NWS 1 req/s, AQI 1 req/s, Nominatim 1 req/s) keep the
   // resulting burst within API policy.
   // Snapshot first: if the re-fetch ends up with nothing (e.g. the user just
@@ -5445,7 +4985,19 @@ async function findNearbyCities(lat, lon) {
       distance: haversine(lat, lon, parseFloat(item.lat), parseFloat(item.lon)),
       bearing: bearing(lat, lon, parseFloat(item.lat), parseFloat(item.lon)),
     };
-  });
+  // Drop entries whose coordinates failed to parse — a NaN coordinate would
+  // poison distance sorting and the cache key.
+  }).filter(c => Number.isFinite(c.latitude) && Number.isFinite(c.longitude));
+
+  if (cities.length === 0) {
+    if (!fetchFailed) {
+      _nearbyCache = [];
+      _nearbyCacheTime = Date.now();
+      DataCache.set(cacheKey, [], 'nearby');
+    }
+    if (_maxCities > 0) showLocationPrompt();
+    return [];
+  }
 
   // Deduplicate by place_id AND by name+coordinate proximity (within DEDUP_COORD_TOLERANCE ≈ 1km)
   const seenIds = new Set();
@@ -5532,12 +5084,7 @@ const CELSIUS_TO_FAHRENHEIT_FACTOR = 9 / 5;
 const MPS_TO_KMH = 3.6;
 const MPH_TO_KMH = 1.60934;
 const INHG_TO_HPA = 33.8639;
-const MM_TO_INCHES = 25.4;
 const PA_TO_HPA_DIVISOR = 100;
-const METERS_TO_FEET = 3.28084;
-
-// ===== Snowfall Conversion Ratio (mm of precipitation → inches of snow) =====
-const SNOWFALL_CONVERSION_FACTOR = 10;
 
 // NWS forecast period descriptions mapped to WMO weather codes
 // Maps shortForecast keywords to WMO codes that drive existing SVG icons
@@ -5662,8 +5209,8 @@ async function nwsFetch(url, maxRetries = 3) {
 
     // Handle rate limiting with exponential backoff.
     // NOTE: api.weather.gov signals rate-limit exhaustion with HTTP 400 (not
-    // 429) — see rag-docs/weather.gov-api.md "Rate Limit Details". Treat both
-    // as retryable; the global limiter (1 req/s, burst 3) makes collisions rare.
+    // 429). Treat both as retryable; the global limiter (1 req/s, burst 3)
+    // makes collisions rare.
     if (response.status === 429 || response.status === 400) {
       if (maxRetries <= 0) throw new Error(`NWS API rate limited (${response.status})`);
       const waitMs = Math.pow(NWS_RATE_LIMIT_BACKOFF_EXPONENT, NWS_RATE_LIMIT_RETRIES - maxRetries) * NWS_RATE_LIMIT_BACKOFF_BASE_MS; // 2s, 4s, 8s
@@ -6030,34 +5577,12 @@ async function fetchForCity(lat, lon) {
 
 // NWS unit code constants
 const NWS_UNIT_DEGC = 'wmoUnit:degC';
-const NWS_UNIT_DEGF = 'nwsUnit:degF';
 const NWS_UNIT_MS = 'wmoUnit:m/s';
 const NWS_UNIT_KM_H = 'wmoUnit:km_h-1';
 const NWS_UNIT_MPH = 'nwsUnit:mi/h';
 const NWS_UNIT_M = 'wmoUnit:m';
-const NWS_UNIT_MI = 'nwsUnit:mi';
 const NWS_UNIT_HPA = 'wmoUnit:hPa';
 const NWS_UNIT_INHG = 'nwsUnit:inHg';
-const NWS_UNIT_MM = 'wmoUnit:mm';
-const NWS_UNIT_IN = 'nwsUnit:in';
-const NWS_UNIT_PERCENT = 'wmoUnit:percent';
-
-// Convert NWS unit code to a boolean for the app's unit preference
-function isNwsUnitInMeters(unitCode) {
-  return unitCode === NWS_UNIT_M;
-}
-
-function isNwsUnitInMetersPerSecond(unitCode) {
-  return unitCode === NWS_UNIT_MS || unitCode === NWS_UNIT_KM_H;
-}
-
-function isNwsUnitInInches(unitCode) {
-  return unitCode === NWS_UNIT_IN;
-}
-
-function isNwsUnitInInchesHg(unitCode) {
-  return unitCode === NWS_UNIT_INHG;
-}
 
 // Convert Celsius to Fahrenheit
 function celsiusToFahrenheit(c) {
@@ -6120,28 +5645,10 @@ function convertPressureToHpa(pressure, unitCode) {
   return hpaToHpa(pressure);
 }
 
-// Convert mm to inches
-function mmToInches(mm) {
-  if (mm == null) return null;
-  return Math.round(mm / MM_TO_INCHES * 100) / 100;
-}
-
-// Convert mm precipitation to inches of snowfall (~10:1 ratio)
-function mmToInchesSnow(mm) {
-  if (mm == null) return null;
-  return Math.round(mm / MM_TO_INCHES * SNOWFALL_CONVERSION_FACTOR) / 10;
-}
-
 // Convert pascals to hPa
 function paToHpa(pa) {
   if (pa == null) return null;
   return Math.round(pa / PA_TO_HPA_DIVISOR);
-}
-
-// Convert meters to feet
-function metersToFeet(m) {
-  if (m == null) return null;
-  return Math.round(m * METERS_TO_FEET);
 }
 
 // Parse a NWS validTime string like "2026-06-13T06:00:00+00:00/PT2H" into start/end timestamps
@@ -6221,10 +5728,7 @@ function nwsToAppData(city, nwsData) {
   const { current, hourly = [] } = nwsData;
 
   // Determine if we need to convert units (NWS gridpoint is always metric)
-  const needsTempConversion = current.temperatureUnit === NWS_UNIT_DEGC;
-  const needsWindConversion = current.windSpeedUnit !== NWS_UNIT_MPH;
   const needsVisConversion = current.visibilityUnit === NWS_UNIT_M;
-  const needsPrecipConversion = current.quantitativePrecipitationUnit === NWS_UNIT_MM;
 
   // Build current conditions object (NWS always returns Celsius)
   const temp = current.temperature;
@@ -6234,15 +5738,6 @@ function nwsToAppData(city, nwsData) {
 
   // Convert visibility from meters to miles for the app
   const vis = needsVisConversion ? metersToMiles(current.visibility) : current.visibility;
-
-  // Convert quantitative precipitation from mm to inches for the app
-  const precip = needsPrecipConversion ? mmToInches(current.quantitativePrecipitation) : current.quantitativePrecipitation;
-
-  // Convert ice accumulation from mm to inches for the app
-  const ice = mmToInches(current.iceAccumulation);
-
-  // Convert snowfall from mm to inches for the app
-  const snow = mmToInchesSnow(current.snowfallAmount);
 
   // Store dewpoint as Celsius — convertTemp() handles conversion to F or C
   const dewpoint = current.dewpoint;
@@ -6779,17 +6274,10 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
 //   1. intensity()      alpha-weighted reflectivity, box-downsampled to a
 //                       small solver grid. The expensive part, so it is done
 //                       once per frame and cached on it.
-//   2. estimateGlobal() one robust (u,v) for the whole frame — a scale-and-
-//                       translate fit, reweighted so pixels whose echo changed
-//                       for other reasons (cells growing/decaying) cannot drag
-//                       the answer. This is the signal that actually exists in
-//                       the data: at CONUS tile scale the true inter-frame
-//                       motion is only ~1-3 px, so a global fit is both the
-//                       accurate and the affordable choice.
-//   3. computeFlow()    Horn–Schunck dense flow for the *residual* motion
-//                       (after the global term is removed), which is what
-//                       catches rotation, shear and deformation. Optional:
-//                       the caller can skip it when the residual is noise.
+//   2. computeFlow()    Horn–Schunck dense flow for the echo motion, which
+//                       is what catches rotation, shear and deformation.
+//   3. blurFlow()       one box-blur pass to drop single-cell speckle from
+//                       the solver output before warping.
 //   4. warpPair()       motion-compensated interpolation. Both frames are
 //                       sampled at the intermediate instant and blended, so
 //                       t=0 reproduces A exactly and t=1 reproduces B exactly.
@@ -6807,11 +6295,6 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
                           // energy — keeping it relative makes the solver
                           // scale-invariant (see computeFlow)
     maxDisplacement: 0.25, // clamp |flow| to a fraction of the grid
-  };
-
-  const GLOBAL_DEFAULTS = {
-    refits: 3,   // IRLS passes (1 unweighted + 2 robust)
-    huber: 1.35, // robust scale multiplier, mean-absolute-residual based
   };
 
   // ----- intensity -------------------------------------------------------
@@ -6883,94 +6366,13 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
     return { gw, gh, n, it, ix, iy };
   }
 
-  // ----- global motion ----------------------------------------------------
-  /**
-   * Single displacement (in grid cells) explaining the whole frame, solved
-   * from the brightness-change equation
-   *     Ix·u + Iy·v + It = 0
-   * aggregated over every pixel, then re-fitted with robust weights so that
-   * pixels whose echo changed for reasons other than motion (growth, decay,
-   * new cells) stop dominating. Returns `explained` — the fraction of the
-   * temporal change the translation accounts for — which the caller uses to
-   * decide whether there is real motion to animate at all.
-   */
-  function estimateGlobal(intensityA, intensityB, options) {
-    const opts = Object.assign({}, GLOBAL_DEFAULTS, options || {});
-    const { gw, gh, n, it, ix, iy } = gradients(intensityA, intensityB);
-
-    function solve(weights) {
-      let a = 0, b = 0, c = 0, d = 0, e = 0;
-      for (let i = 0; i < n; i++) {
-        const gx = ix[i], gy = iy[i];
-        if (gx === 0 && gy === 0) continue;
-        const w = weights[i];
-        if (w <= 0) continue;
-        a += w * gx * gx;
-        b += w * gx * gy;
-        c += w * gy * gy;
-        d += -w * gx * it[i];
-        e += -w * gy * it[i];
-      }
-      // Tiny ridge keeps a degenerate (textureless) frame from dividing by 0.
-      const ridge = 1e-6 * (a + c);
-      a += ridge;
-      c += ridge;
-      const det = a * c - b * b;
-      if (Math.abs(det) < 1e-18) return null;
-      const u = (c * d - b * e) / det;
-      const v = (a * e - b * d) / det;
-      return { u, v };
-    }
-
-    const uniform = new Float32Array(n).fill(1);
-    let sol = solve(uniform);
-    if (!sol) return { u: 0, v: 0, explained: 0, gw, gh };
-
-    // Robust scale from the residuals of the plain fit, then re-fit.
-    const weights = new Float32Array(n);
-    let absSum = 0;
-    for (let i = 0; i < n; i++) {
-      const r = ix[i] * sol.u + iy[i] * sol.v + it[i];
-      weights[i] = Math.abs(r);
-      absSum += Math.abs(r);
-    }
-    const scale = Math.max(absSum / n * opts.huber, 1e-9);
-
-    let explained = 0;
-    for (let refit = 0; refit < opts.refits; refit++) {
-      for (let i = 0; i < n; i++) {
-        const r = weights[i] / scale;
-        weights[i] = 1 / (1 + r); // smooth redescending weight
-      }
-      const next = solve(weights);
-      if (!next) break;
-      sol = next;
-    }
-
-    // How much of the temporal change does this translation explain?
-    let num = 0, den = 0;
-    for (let i = 0; i < n; i++) {
-      const r = ix[i] * sol.u + iy[i] * sol.v + it[i];
-      num += weights[i] * r * r;
-      den += weights[i] * it[i] * it[i];
-    }
-    explained = den > 1e-12 ? Math.max(0, 1 - num / den) : 0;
-
-    return { u: sol.u, v: sol.v, explained, gw, gh };
-  }
-
   // ----- dense flow -------------------------------------------------------
   /**
-   * Horn–Schunck dense flow. When `globalShift` ({u,v} in grid cells) is
-   * given, that motion is removed from the brightness-change term first, so
-   * the solver only has to explain what is left — much better conditioned,
-   * because the global drift is the part HS least likes to represent.
+   * Horn–Schunck dense flow.
    */
   function computeFlow(intensityA, intensityB, options) {
     const opts = Object.assign({}, DEFAULTS, options || {});
     const { gw, gh, n, it, ix, iy } = gradients(intensityA, intensityB);
-    const shiftU = opts.globalShift ? opts.globalShift.u : 0;
-    const shiftV = opts.globalShift ? opts.globalShift.v : 0;
 
     let u = new Float32Array(n);
     let v = new Float32Array(n);
@@ -7010,7 +6412,7 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
           const vAvg = (v[rowUp + x] + v[rowDn + x] + v[row + xL] + v[row + xR]) * 0.25;
 
           const den = alpha2 + ix[i] * ix[i] + iy[i] * iy[i];
-          const ip = ix[i] * uAvg + iy[i] * vAvg + it[i] - (ix[i] * shiftU + iy[i] * shiftV);
+          const ip = ix[i] * uAvg + iy[i] * vAvg + it[i];
           u[i] = uAvg - (ix[i] * ip) / den;
           v[i] = vAvg - (iy[i] * ip) / den;
         }
@@ -7032,18 +6434,6 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
     }
 
     return { gw, gh, u, v, energy: energySum / n };
-  }
-
-  /** Sum of a uniform global offset and a dense field, for warpPair(). */
-  function addFlow(global, dense) {
-    if (!global || (global.u === 0 && global.v === 0)) return dense;
-    const u = new Float32Array(dense.u.length);
-    const v = new Float32Array(dense.v.length);
-    for (let i = 0; i < u.length; i++) {
-      u[i] = dense.u[i] + global.u;
-      v[i] = dense.v[i] + global.v;
-    }
-    return { gw: dense.gw, gh: dense.gh, u, v, energy: dense.energy };
   }
 
   /**
@@ -7266,9 +6656,7 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
     DEFAULTS,
     intensity,
     gradients,
-    estimateGlobal,
     computeFlow,
-    addFlow,
     blurFlow,
     warpPair,
   };
@@ -7308,8 +6696,8 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
 // that would otherwise corrupt the optical-flow solver. Clean first, then
 // measure motion on the cleaned field.
 //
-// Everything numerical here is DOM-free and exported for the Node harnesses in
-// .tmp-radar/; only createFrame() touches the page.
+// Everything numerical here is DOM-free and exported via module.exports for
+// Node-side testing; only createFrame() touches the page.
 
 (function (global) {
   'use strict';
@@ -8087,44 +7475,9 @@ window.RADAR_SOURCE_INTERVAL_MS = RADAR_SOURCE_INTERVAL_MS;
 
 // --- Constants ---
 const CARD_ANIMATION_STAGGER_MS = 120;
-const OM_FADE_TRANSITION_MS = 300;
-const NWS_FADE_TRANSITION_MS = 200;
-const RENDER_CHART_DRAW_DELAY_MS = 50;
 const COORD_MATCH_TOLERANCE = 0.01;
 const LARGE_ICON_SIZE_PX = 80;
 const PRECIP_DISPLAY_THRESHOLD_MM = 0.1;
-
-// NOTE: renderAll() is defined in main.js as the authoritative version.
-// This legacy stub remains for backward compatibility but is rarely called directly.
-function renderAll() {
-  const grid = document.getElementById('city-grid');
-  if (!grid) return;
-  // Only deduplicate — full rendering handled by main.js's renderAll()
-  const seenCoords = new Map();
-  const deduped = [];
-  for (const entry of weatherData) {
-    const lat = entry.latitude != null ? DataCache._roundCoord(entry.latitude) : null;
-    const lon = entry.longitude != null ? DataCache._roundCoord(entry.longitude) : null;
-    if (lat == null || lon == null) {
-      deduped.push(entry);
-      continue;
-    }
-    const coordKey = `${lat},${lon}`;
-    let isDup = false;
-    for (const [existingKey, existingEntry] of seenCoords) {
-      const [exLat, exLon] = existingKey.split(',').map(Number);
-      if (Math.abs(lat - exLat) < COORD_MATCH_TOLERANCE && Math.abs(lon - exLon) < COORD_MATCH_TOLERANCE) {
-        isDup = true;
-        break;
-      }
-    }
-    if (!isDup) {
-      seenCoords.set(coordKey, entry);
-      deduped.push(entry);
-    }
-  }
-  weatherData = deduped;
-}
 
 // --- Utilities ---
 function parseDecimalTime(timeStr, fallback) {
@@ -8183,106 +7536,7 @@ function renderPlaceholderCard(city, suffix) {
     </div>`;
 }
 
-// --- Incremental Updates ---
-
-function updateCardsWithOMData(omWeatherData) {
-  for (const cityData of omWeatherData) {
-    const card = findCardByCoords(cityData.latitude, cityData.longitude);
-    if (!card) continue;
-
-    card.classList.remove('placeholder');
-    card.classList.add('loading-om');
-
-    const suffix = cityData.place_id || `${cityData.latitude || 0}_${cityData.longitude || 0}`;
-    const html = renderCityCard(cityData, suffix);
-
-    // Find start index for chart alignment (city-local hour; OM time strings
-    // carry no offset, so match against the city's clock, not the browser's)
-    const startIdx = Math.max(0, findCityHourIndex(cityData.weather?.hourly?.time || [], cityData.weather?.tzOffsetSec));
-
-    card.style.opacity = '0';
-    setTimeout(() => {
-      card.innerHTML = html;
-      card.classList.remove('loading-om');
-
-      const w = cityData.weather;
-      if (w && w.current) {
-        const code = w.current.weather_code || 0;
-        const bg = WMO_GRADIENTS[code] || WMO_GRADIENTS[0];
-        card.style.background = `linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.04)), ${bg}`;
-      }
-
-      card.style.opacity = '1';
-
-      const safeName = cityData.place_id || `${cityData.latitude || 0}_${cityData.longitude || 0}`;
-      setTimeout(() => {
-        drawMergedChart(`chart-merged-${safeName}`, cityData.weather, cityData.highTemp, cityData.lowTemp, startIdx);
-        drawCombinedChart(`chart-combined-${safeName}`, cityData.weather, startIdx);
-      }, RENDER_CHART_DRAW_DELAY_MS);
-    }, OM_FADE_TRANSITION_MS);
-  }
-}
-
-function updateCardsWithNWSData(nwsCityData) {
-  const now = new Date();
-  for (const cityData of nwsCityData) {
-    const card = findCardByCoords(cityData.latitude, cityData.longitude);
-    if (!card || !cityData.nwsData || !cityData.weather) continue;
-
-    card.classList.add('loading-nws');
-
-    const suffix = cityData.place_id || `${cityData.latitude || 0}_${cityData.longitude || 0}`;
-    const html = renderCityCard(cityData, suffix);
-
-    // Find start indices for chart alignment. OM time strings are bare
-    // city-local wall time → match on the city's clock; NWS timestamps carry
-    // explicit offsets → the absolute Date comparison below is timezone-safe.
-    const omStartIdx = Math.max(0, findCityHourIndex(cityData.weather?.hourly?.time || [], cityData.weather?.tzOffsetSec));
-
-    let nwsStartIdx = 0;
-    const nwsTimeArr = cityData.nwsData?.weather?.hourly?.time || [];
-    for (let i = 0; i < nwsTimeArr.length; i++) {
-      if (Math.abs(new Date(nwsTimeArr[i]).getTime() - now.getTime()) <= 3600000) {
-        nwsStartIdx = i;
-        break;
-      }
-    }
-
-    card.style.opacity = '0';
-    setTimeout(() => {
-      card.innerHTML = html;
-      card.classList.remove('loading-nws');
-
-      const w = cityData.weather;
-      if (w && w.current) {
-        const code = w.current.weather_code || 0;
-        const bg = WMO_GRADIENTS[code] || WMO_GRADIENTS[0];
-        card.style.background = `linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.04)), ${bg}`;
-      }
-
-      card.style.opacity = '1';
-
-      const safeName = cityData.place_id || `${cityData.latitude || 0}_${cityData.longitude || 0}`;
-      setTimeout(() => {
-        drawMergedChart(`chart-merged-${safeName}`, cityData.weather, cityData.highTemp, cityData.lowTemp, omStartIdx);
-        drawCombinedChart(`chart-combined-${safeName}`, cityData.weather, omStartIdx);
-        drawGhostMergedChart(`chart-ghost-merged-${safeName}`, cityData.nwsData.weather, cityData.highTemp, cityData.lowTemp, nwsStartIdx);
-      }, RENDER_CHART_DRAW_DELAY_MS);
-    }, NWS_FADE_TRANSITION_MS);
-  }
-}
-
-function findCardByCoords(lat, lon) {
-  const cards = document.querySelectorAll('.city-card');
-  for (const card of cards) {
-    const cardLat = parseFloat(card.dataset.citylat);
-    const cardLon = parseFloat(card.dataset.citylon);
-    if (!isNaN(cardLat) && !isNaN(cardLon) && Math.abs(lat - cardLat) < COORD_MATCH_TOLERANCE && Math.abs(lon - cardLon) < COORD_MATCH_TOLERANCE) {
-      return card;
-    }
-  }
-  return null;
-}
+// --- Backgrounds ---
 
 function applyBackgrounds() {
   let style = document.getElementById('dynamic-bg');
@@ -8428,13 +7682,10 @@ function renderCityCard(data, suffix) {
   const rainStats = chartStats(rain);
 
   let ghostHeaderHTML = '';
-  let ghostDetailsHTML = '';
-  let ghostHourlyHTML = '';
   // Inline NWS comparison lines rendered inside their matching Open-Meteo cells
   const ghostDetailLines = { humidity: '', wind: '', pressure: '', visibility: '' };
   if (hasNwsData) {
     const nwsCurrent = data.nwsData?.weather?.current || {};
-    const nwsHourly = data.nwsData?.weather?.hourly || {};
 
     const ghostTemp = nwsCurrent?.temperature_2m != null ? convertTemp(nwsCurrent.temperature_2m) :
                       nwsCurrent?.temperature != null ? convertTemp(nwsCurrent.temperature) : '—';
@@ -8453,7 +7704,6 @@ function renderCityCard(data, suffix) {
     } else if (nwsCurrent?.pressure != null) {
       ghostPressure = nwsCurrent.pressure;
     }
-    const ghostUv = '—';
     let ghostVis = '—';
     if (nwsCurrent?.visibility != null) {
       if (nwsCurrent.visibilityUnit === 'mi') {
@@ -8466,73 +7716,10 @@ function renderCityCard(data, suffix) {
     ghostDetailLines.wind = ghostWindDir !== 0 ? `<span class="detail-nws" title="NWS comparison">NWS ${getWindCompass(ghostWindDir)} ${ghostWindSpeed}</span>` : '';
     ghostDetailLines.pressure = ghostPressure !== '—' ? `<span class="detail-nws" title="NWS comparison">NWS ${ghostPressure} hPa</span>` : '';
     ghostDetailLines.visibility = ghostVis !== '—' ? `<span class="detail-nws" title="NWS comparison">NWS ${ghostVis} mi</span>` : '';
-    
-    const nwsTimeArr = nwsHourly?.time || [];
-    // Use Date comparison for NWS timestamps (they include explicit UTC offsets)
-    let nwsCurrentIdx = -1;
-    for (let ti = 0; ti < nwsTimeArr.length; ti++) {
-      const nwsTs = new Date(nwsTimeArr[ti]);
-      if (Math.abs(nwsTs.getTime() - now.getTime()) <= 3600000) {
-        nwsCurrentIdx = ti;
-        break;
-      }
-    }
-    
-    let ghostHourlySlotsHTML = '';
-    for (let i = 0; i < HOURLY_FORECAST_SLOTS; i++) {
-      const hIdx = nwsCurrentIdx >= 0 ? nwsCurrentIdx + i : currentHour + i;
-      if (hIdx < 0 || hIdx >= nwsTimeArr.length) break;
-      const hTime = nwsTimeArr[hIdx]?.split('T')[1]?.split('+')[0]?.slice(0, 5);
-      const hTemp = nwsHourly?.temperature_2m?.[hIdx] != null ? convertTemp(nwsHourly.temperature_2m[hIdx]) :
-                    nwsHourly?.temperature?.[hIdx] != null ? convertTemp(nwsHourly.temperature[hIdx]) : '—';
-      const hCode = nwsHourly?.weather_code?.[hIdx] ?? nwsHourly?.weatherCode?.[hIdx] ?? 0;
-      const isGhostCurrent = i === 0;
-      const hHourDecimal = parseDecimalTime(hTime, 12);
-      const hIsDay = isDaytime(hHourDecimal, sunriseTime, sunsetTime);
-      const hWind = nwsHourly?.wind_speed_10m?.[hIdx] != null ? `${Math.round(nwsHourly.wind_speed_10m[hIdx])} km/h` :
-                    nwsHourly?.windSpeed?.[hIdx] != null ? `${Math.round(nwsHourly.windSpeed[hIdx])} km/h` : '';
-      const hPrecip = nwsHourly?.precipitation?.[hIdx] != null && nwsHourly.precipitation[hIdx] > PRECIP_DISPLAY_THRESHOLD_MM
-        ? `${Math.round(nwsHourly.precipitation[hIdx])}mm` : '';
-      ghostHourlySlotsHTML += `<div class="nws-ghost-hour-slot${isGhostCurrent ? ' current' : ''}">
-        <div class="nws-ghost-hour-icon">${isGhostCurrent ? ghostIcon : (hIsDay ? getWeatherIcon(hCode) : getMoonIcon(hCode))}</div>
-        <div class="nws-ghost-hour-temp">${Math.round(hTemp)}°</div>
-        ${hWind ? `<div class="nws-ghost-hour-wind">${hWind}</div>` : ''}
-        ${hPrecip ? `<div class="nws-ghost-hour-precip">${hPrecip}</div>` : ''}
-      </div>`;
-    }
-    
+
     ghostHeaderHTML = `
       <div class="nws-ghost nws-ghost-temp">${Math.round(ghostTemp)}°</div>
       <div class="nws-ghost nws-ghost-icon">${ghostIcon}</div>`;
-
-    ghostDetailsHTML = `
-      <div class="nws-ghost nws-ghost-details">
-        <div class="nws-ghost-detail-cell">
-          <span class="nws-ghost-detail-label">Humidity</span>
-          <span class="nws-ghost-detail-value">${ghostHumidity}%</span>
-        </div>
-        <div class="nws-ghost-detail-cell">
-          <span class="nws-ghost-detail-label">Wind</span>
-          <span class="nws-ghost-detail-value">${ghostWindDir !== 0 ? getWindCompass(ghostWindDir) + ' ' + ghostWindSpeed : '—'}</span>
-        </div>
-        <div class="nws-ghost-detail-cell">
-          <span class="nws-ghost-detail-label">Pressure</span>
-          <span class="nws-ghost-detail-value">${ghostPressure} hPa</span>
-        </div>
-        <div class="nws-ghost-detail-cell">
-          <span class="nws-ghost-detail-label">UV Index</span>
-          <span class="nws-ghost-detail-value">${ghostUv}</span>
-        </div>
-        <div class="nws-ghost-detail-cell">
-          <span class="nws-ghost-detail-label">Visibility</span>
-          <span class="nws-ghost-detail-value">${ghostVis} mi</span>
-        </div>
-      </div>`;
-    
-    ghostHourlyHTML = `
-      <div class="nws-ghost nws-ghost-hourly">
-        ${ghostHourlySlotsHTML}
-      </div>`;
   }
 
   const ghostMergedCanvasId = hasNwsData ? `chart-ghost-merged-${safeName}` : '';
@@ -8679,23 +7866,6 @@ const PARTICLE_OPACITY_MIN = 0.05;
 const PARTICLE_OPACITY_MAX = 0.1;
 const PARTICLE_PAUSE_Y = -10;
 const PARTICLE_RESUME_Y = 10;
-
-// ===== CANVAS SETUP HELPER =====
-function setupCanvas(canvasId, pad) {
-  const canvas = document.getElementById(canvasId);
-  if (!canvas) return null;
-  const ctx = canvas.getContext('2d');
-  const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.getBoundingClientRect();
-  canvas.width = rect.width * dpr;
-  canvas.height = rect.height * dpr;
-  ctx.scale(dpr, dpr);
-  const w = rect.width;
-  const h = rect.height;
-  const plotW = w - pad.left - pad.right;
-  const plotH = h - pad.top - pad.bottom;
-  return { ctx, canvas, w, h, pad, plotW, plotH };
-}
 
 // ===== GRID DRAWING HELPER =====
 function drawGrid(ctx, pad, plotW, plotH, color) {
@@ -9130,8 +8300,6 @@ function initParticles() {
   animate();
 }
 
-// ===== LOCATION PROMPT =====
-
 </script>
   <script>
 // ===== NETWORK MONITOR =====
@@ -9552,7 +8720,6 @@ const DONKEY_RUNNER = {
     width: 40,
     height: 44,
     vy: 0,
-    jumping: false,
     grounded: true,
     wasGrounded: true,  // tracks if donkey was grounded last frame (for landing particles)
     currentJumpCount: 0,  // tracks how many jumps used this jump cycle (0=grounded, 1=first jump, 2=double jump)
@@ -9579,7 +8746,6 @@ const DONKEY_RUNNER = {
   // Obstacles
   obstacles: [],
   obstacleTimer: 0,
-  baseObstacleInterval: 80,
 
   // Air-based obstacle tracking
   fallingRockX: 0,
@@ -9663,9 +8829,6 @@ const DONKEY_RUNNER = {
   airTime: 0,
   runTime: 0,
 
-  // Score breakdown
-  nearMissScore: 0,
-
   // DOM elements
   scoreEl: null,
   highScoreEl: null,
@@ -9677,12 +8840,10 @@ const DONKEY_RUNNER = {
   soundBtnEl: null,
 
   // Input
-  keysDown: {},
   jumpCooldownTimer: 0,
   jumpCooldownDuration: 0.05,
 
   // Game over cooldown to prevent rapid-fire restart glitches
-  gameOverCooldown: false,
   restartCooldown: false,
   gameOverActive: false,
 
@@ -9702,14 +8863,8 @@ const DONKEY_RUNNER = {
     jump: ["You call that a jump?", "Gravity is optional, apparently"],
     "double-jump": ["Fart power engaged!", "Mid-air desperation activates"],
     land: ["That was graceful", "404: Dignity not found"],
-    "speed-increase": ["Speed boost! Good luck!", "You're not getting faster, just more desperate"],
-    cactus: ["A cactus? Really?", "The simplest obstacle and you still can't dodge it"],
-    rock: ["Rock you are?", "Geology is not your friend"],
-    car: ["A car at this speed? Bold choice", "You're about to become roadkill"],
     "near-miss": ["NEAR MISS! Your survival instincts are... minimal", "That was close! Too close for comfort"],
     "property-damage": ["Property damage! +100 points for destruction", "You broke something! Good job"],
-    "game-over": ["GAME OVER! Your donkey's story ends here", "RIP dignity", "That's not a jump, that's a cry for help"],
-    "high-score": ["NEW HIGH SCORE! Shocking", "You broke your own record! Unbelievable"],
     stumble: ["Stumble time! Good luck recovering", "Your donkey just tripped over its own feet"],
     backflip: ["Backflip! Because regular jumping wasn't enough", "Oh look, a backflip! What a show-off"],
     ceiling: ["CEILING! Your donkey hit the ceiling", "Up up and... OUCH"],
@@ -9728,14 +8883,14 @@ const DONKEY_RUNNER = {
   messageCooldown: 0,  // cooldown timer
   snarkyMessageEl: null,
 
-  speedLineX: 0,
   speedLines: [],
 
   lastFrameTime: 0,
   dpr: 1,
 
   init() {
-    this.highScore = parseInt(localStorage.getItem('hasW_donkeyHighScore') || '0', 10);
+    const storedHighScore = parseInt(localStorage.getItem('hasW_donkeyHighScore') || '0', 10);
+    this.highScore = Number.isFinite(storedHighScore) && storedHighScore > 0 ? storedHighScore : 0;
 
     // Create game panel
     this.createPanel();
@@ -9894,12 +9049,6 @@ const DONKEY_RUNNER = {
       this.updateLuckMeterDisplay();
     }
 
-    // High score on start screen
-    const dsHighScoreVal = document.getElementById('ds-highscore-val');
-    if (dsHighScoreVal) {
-      dsHighScoreVal.textContent = String(this.highScore).padStart(5, '0');
-    }
-
     // Sound toggle button — check localStorage for saved preference
     if (this.soundBtnEl) {
       const savedSound = localStorage.getItem('donkeySoundEnabled');
@@ -9924,7 +9073,7 @@ const DONKEY_RUNNER = {
     // Create speed lines (horizontal lines for high-speed visual effect)
     this.buildSpeedLines();
 
-    // Button handler — close only (minimize removed)
+    // Close button handler
     this.gamePanel.querySelector('.donkey-close-btn').addEventListener('click', () => this.close());
 
     // Canvas click/tap
@@ -9991,21 +9140,13 @@ const DONKEY_RUNNER = {
   },
 
   bindInput() {
-    // Track which keys are pressed down
     document.addEventListener('keydown', (e) => {
       if (e.code === 'Space' || e.code === 'ArrowUp') {
         if (!this.gamePanel || this.gamePanel.classList.contains('donkey-hidden')) return;
         e.preventDefault();
         // Skip browser auto-repeat events entirely — user must release the key to jump again
         if (e.repeat) return;
-        this.keysDown[e.code] = true;
         this.handleInput();
-      }
-    });
-
-    document.addEventListener('keyup', (e) => {
-      if (e.code === 'Space' || e.code === 'ArrowUp') {
-        this.keysDown[e.code] = false;
       }
     });
   },
@@ -10364,7 +9505,6 @@ const DONKEY_RUNNER = {
       this.playSound('jump');
       this.totalJumps++;
       this.donkey.vy = this.JUMP_FORCE;
-      this.donkey.jumping = true;
       this.donkey.grounded = false;
       this.donkey.currentJumpCount = 1;
       if (Math.random() < 0.08) {
@@ -10430,8 +9570,6 @@ const DONKEY_RUNNER = {
   restart() {
     this.gameRunning = true;
     this.gameOverActive = false;
-    this.gameOverCooldown = false;
-    this.keysDown = {};
     if (this.gameOverEl) {
       this.gameOverEl.classList.add('hidden');
     }
@@ -10446,7 +9584,6 @@ const DONKEY_RUNNER = {
   resetGame() {
     this.donkey.y = this.GROUND_Y - this.donkey.height;
     this.donkey.vy = 0;
-    this.donkey.jumping = false;
     this.donkey.grounded = true;
     this.donkey.wasGrounded = true;
     this.donkey.currentJumpCount = 0;
@@ -10468,7 +9605,6 @@ const DONKEY_RUNNER = {
     this.ignoredJumps = 0;
     this.airTime = 0;
     this.runTime = 0;
-    this.nearMissScore = 0;
     this.propertyDamageCount = 0;
     this.obstacles = [];
     this.obstacleTimer = 0;
@@ -10755,7 +9891,6 @@ const DONKEY_RUNNER = {
         this.donkey.y = this.GROUND_Y - this.donkey.height;
         this.donkey.vy = 0;
         this.donkey.grounded = true;
-        this.donkey.jumping = false;
         // Reset jump count when landed
         this.donkey.currentJumpCount = 0;
         // Reset backflip when landed
@@ -11308,9 +10443,6 @@ const DONKEY_RUNNER = {
     // Add bonus score
     this.score += 50;
 
-    // Track score breakdown
-    this.nearMissScore += 50;
-
     this.nearMissCount++;
     this.playSound('nearmiss');
 
@@ -11358,9 +10490,7 @@ const DONKEY_RUNNER = {
     messageEl.className = 'donkey-snarky-message'; // reset
     if (eventType === 'near-miss' || eventType === 'milestone') {
       messageEl.classList.add('snarky-green');
-    } else if (eventType === 'game-over') {
-      messageEl.classList.add('snarky-red');
-    } else if (eventType === 'high-score' || eventType === 'dumb-luck' || eventType === 'record-break') {
+    } else if (eventType === 'dumb-luck' || eventType === 'record-break') {
       messageEl.classList.add('snarky-gold');
     } else if (eventType === 'jump' || eventType === 'double-jump' || eventType === 'ignored-jump') {
       messageEl.classList.add('snarky-blue');
@@ -11769,12 +10899,6 @@ const DONKEY_RUNNER = {
     setTimeout(() => {
       this.restartCooldown = false;
     }, 300);
-
-    this.gameOverCooldown = true;
-    setTimeout(() => {
-      this.gameOverCooldown = false;
-      this.keysDown = {};
-    }, 1000);
   },
 
   drawIdle() {
@@ -12584,14 +11708,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const SENSOR_IN_TO_MM     = 25.4;
   const SENSOR_FT_TO_IN     = 12;
 
-  let _activeSensors = [];
-  let _sensorValues = {};
   let _refreshIntervalId = null;
   let _ttlCheckTimer = null;
   let _hiddenRefreshInterval = null;
   let _configLoadSuccess = true;
   let _lastSuccessTime = Date.now();
-  let _retryCount = 0;
 
   // === Unit conversion helpers ===
   function toF(c) { return c * 9 / 5 + 32; }
@@ -12934,11 +12055,7 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const def of SENSOR_DEFS) {
       const val = window[def.key];
       if (val !== null && val !== undefined) {
-        // Check if the sensor's label is valid (unit preference match)
-        const label = getSensorLabel(def);
-        if (label) {
-          active.push({ def, value: val, label });
-        }
+        active.push({ def, value: val, label: getSensorLabel(def) });
       }
     }
     return active;
@@ -13043,7 +12160,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if (bar.innerHTML !== expiryHtml) {
         bar.innerHTML = expiryHtml;
       }
-      _activeSensors = [];
       return;
     }
 
@@ -13054,8 +12170,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // If no sensors are active, show info line only if there's content to display
     if (active.length === 0) {
-      _activeSensors = [];
-
       if (html !== '') {
         // Wrap info line in same structure for consistent styling
         html += '<div class="sensor-items"></div>';
@@ -13107,8 +12221,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Ensure bar is visible when we have active sensors
     showSensorBar();
-
-    _activeSensors = active;
   }
 
   // === Track the current pending script element to avoid memory leaks and race conditions ===
@@ -13387,9 +12499,6 @@ document.addEventListener('DOMContentLoaded', () => {
        await run();
      });
    }
-
-   // Toggle network outage retry when pressing the refresh button while offline
-   // (already handled above in checkNetwork)
 
    // Radar overlay combo box handler
    const radarSel = document.getElementById('radar-overlay-select');
