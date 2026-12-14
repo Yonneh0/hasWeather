@@ -18,7 +18,7 @@
 
 The game operates on a single `loop()` function driven by `requestAnimationFrame`. Each frame:
 
-1. **Time delta calculation** — the elapsed time since the previous frame is computed as milliseconds, then normalized to seconds for consistent physics, and clamped to 50 ms so a stalled frame can't teleport the donkey or skip obstacles
+1. **Time delta calculation** — the elapsed time since the previous frame is computed as milliseconds, then normalized to seconds for consistent physics, and clamped to 100 ms so a stalled frame can't teleport the donkey or skip obstacles
 2. **Update** — all game state (position, obstacles, particles, luck meter) is updated based on deltaTime
 3. **Draw** — the canvas is cleared and everything is rendered
 
@@ -228,7 +228,7 @@ Air obstacles spawn independently of the ground-type roll, as a chance per groun
 ### Stumble System
 
 **Trigger conditions:**
-- Every 30–60 seconds of gameplay (converted to frames: 1800–3600 frames at 60fps)
+- Every 30–60 seconds of run time (timed in seconds, independent of frame rate)
 - Randomly scheduled with a grace period (50–80 seconds after game start before the first stumble)
 
 **Visual effects:**
