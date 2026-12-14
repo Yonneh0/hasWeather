@@ -161,12 +161,19 @@ async function validateIpLocation() {
     const ipLat = parseFloat(data.loc?.split(',')[0] ?? data.lat);
     const ipLon = parseFloat(data.loc?.split(',')[1] ?? data.lon);
 
+    // Unparseable coordinates (error JSON, captive-portal hijack): treat as
+    // "no change" instead of churning a full location reset every tick.
+    if (!Number.isFinite(ipLat) || !Number.isFinite(ipLon)) {
+      console.warn('[Location] Unparseable coordinates from ipinfo — keeping cached location');
+      return false;
+    }
+
     console.log(`[Location] Current IP: ${data.ip}, lat/lon: (${ipLat.toFixed(2)}, ${ipLon.toFixed(2)})`);
 
     // Check if the IP has changed (ipinfo returns the IP address)
     const cachedIPAddr = DataCache.get('ip_address', 'ipAddress');
     const currentIP = data.ip;
-    if (cachedIPAddr && cachedIPAddr !== currentIP) {
+    if (cachedIPAddr && currentIP && cachedIPAddr !== currentIP) {
       console.log(`[Location] ⚠️ IP changed: ${cachedIPAddr} → ${currentIP}`);
       return true;
     }
@@ -727,43 +734,48 @@ async function refresh() {
     btn.disabled = true;
   }
 
-  // Stop existing background timers before re-fetching
-  stopBackgroundRefresh();
+  // finally: never leave isLoading stuck true (it would disable the refresh
+  // button AND make the background-refresh interval skip every tick forever)
+  // or the button spinning if run() throws.
+  try {
+    // Stop existing background timers before re-fetching
+    stopBackgroundRefresh();
 
-  // Explicit user refresh = "give me fresh data now". Drop ALL cached API
-  // data (weather, AQI, NWS, geocoding, IP/geolocation, radar images) so
-  // run() genuinely re-fetches instead of serving localStorage hits.
-  // User preferences live under unrelated keys (hasw_radar_overlay choice,
-  // hasW_donkeyHighScore, donkeySoundEnabled) and survive.
-  // Rate limiters (NWS 1 req/s, AQI 1 req/s, Nominatim 1 req/s) keep the
-  // resulting burst within API policy.
-  // Snapshot first: if the re-fetch ends up with nothing (e.g. the user just
-  // went offline), restore the previous cache instead of an empty grid.
-  const cacheBackup = DataCache.snapshotAll();
-  const radarBackup = (typeof clearRadarCaches === 'function') ? clearRadarCaches() : new Map();
-  // The radar ring buffer holds decoded frames, not cache entries, so dropping
-  // localStorage does not drop those — tell the player to start over.
-  if (window.RadarPlayer && typeof window.RadarPlayer.reset === 'function') {
-    window.RadarPlayer.reset();
-  }
-  DataCache.invalidateAll();
-  _nearbyCache = null;
-  _nearbyCacheTime = 0;
-
-  await run();
-
-  if (weatherData.length === 0 && cacheBackup.size > 0) {
-    console.warn('[Refresh] Re-fetch produced no data — restoring previous cache');
-    DataCache.restoreAll(cacheBackup);
-    for (const [k, v] of radarBackup) {
-      try { localStorage.setItem(k, v); } catch { /* ignore */ }
+    // Explicit user refresh = "give me fresh data now". Drop ALL cached API
+    // data (weather, AQI, NWS, geocoding, IP/geolocation, radar images) so
+    // run() genuinely re-fetches instead of serving localStorage hits.
+    // User preferences live under unrelated keys (hasw_radar_overlay choice,
+    // hasW_donkeyHighScore, donkeySoundEnabled) and survive.
+    // Rate limiters (NWS 1 req/s, AQI 1 req/s, Nominatim 1 req/s) keep the
+    // resulting burst within API policy.
+    // Snapshot first: if the re-fetch ends up with nothing (e.g. the user just
+    // went offline), restore the previous cache instead of an empty grid.
+    const cacheBackup = DataCache.snapshotAll();
+    const radarBackup = (typeof clearRadarCaches === 'function') ? clearRadarCaches() : new Map();
+    // The radar ring buffer holds decoded frames, not cache entries, so dropping
+    // localStorage does not drop those — tell the player to start over.
+    if (window.RadarPlayer && typeof window.RadarPlayer.reset === 'function') {
+      window.RadarPlayer.reset();
     }
-    await run(true);
-  }
+    DataCache.invalidateAll();
+    _nearbyCache = null;
+    _nearbyCacheTime = 0;
 
-  if (btn) {
-    btn.classList.remove('spinning');
-    btn.disabled = false;
+    await run();
+
+    if (weatherData.length === 0 && cacheBackup.size > 0) {
+      console.warn('[Refresh] Re-fetch produced no data — restoring previous cache');
+      DataCache.restoreAll(cacheBackup);
+      for (const [k, v] of radarBackup) {
+        try { localStorage.setItem(k, v); } catch { /* ignore */ }
+      }
+      await run(true);
+    }
+  } finally {
+    if (btn) {
+      btn.classList.remove('spinning');
+      btn.disabled = false;
+    }
+    isLoading = false;
   }
-  isLoading = false;
 }

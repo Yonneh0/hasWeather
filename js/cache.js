@@ -219,7 +219,9 @@ const DataCache = {
 
   // Invalidate a specific cache key by type
   invalidate(key) {
-    localStorage.removeItem(`hasw_cache_${key}`);
+    try {
+      localStorage.removeItem(`hasw_cache_${key}`);
+    } catch { /* storage unavailable — nothing to invalidate */ }
   },
 
   // True if at least one unexpired entry of the given type exists.

@@ -247,7 +247,8 @@ function loadRadarOverlaySelect(lat, lon) {
   if (!sel) return;
 
   // Restore from localStorage
-  const stored = localStorage.getItem('hasw_radar_overlay');
+  let stored = null;
+  try { stored = localStorage.getItem('hasw_radar_overlay'); } catch { /* storage unavailable */ }
   if (stored && stored !== 'null') {
     _selectedRadarOverlay = stored;
   } else {
@@ -295,7 +296,9 @@ function applyRadarOverlaySelection(lat, lon) {
   if (!sel) return;
 
   _selectedRadarOverlay = sel.value;
-  localStorage.setItem('hasw_radar_overlay', _selectedRadarOverlay);
+  // Never let a storage failure (private mode, quota) kill the handler — the
+  // selection still applies for this session even if it can't be persisted.
+  try { localStorage.setItem('hasw_radar_overlay', _selectedRadarOverlay); } catch { /* non-fatal */ }
 
   // First time the user touches the combo box: pull the server's layer list
   // (cached 50 min) so non-built-in layers become selectable.
@@ -328,7 +331,10 @@ async function _loadDiscoveredRadarLayers(sel, lat, lon) {
         RADAR_LAYERS[key] = { wmsLayer: layer.name, label: layer.label };
       }
 
-      if (key && !sel.querySelector(`option[value="${key}"]`)) {
+      // Compare against enumerated options rather than interpolating a
+      // server-derived layer name into a CSS selector (a quote in the name
+      // would make the selector invalid and abort the whole layer list).
+      if (key && !Array.from(sel.options).some(o => o.value === key)) {
         const opt = document.createElement('option');
         opt.value = key;
         opt.textContent = layer.label;
@@ -661,4 +667,3 @@ window.addEventListener('beforeunload', () => {
   stopAllLocationRefresh();
   stopBackgroundRefresh();
 });
-
