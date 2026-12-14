@@ -8692,11 +8692,18 @@ function checkNetworkAndRun(runFn) {
 // A Chrome-dinosaur-style endless runner with a donkey character
 
 const NEAR_MISS_COOLDOWN = 600; // ms
-// Frame-time clamp (~10fps floor): a stalled frame (GC pause, heavy co-tenant
-// rendering like the radar warp) must not teleport the donkey or skip
-// obstacles — beyond this the game runs in slow motion instead. Kept generous
-// so normal frame pacing under load stays real-time.
-const MAX_DELTA_TIME = 0.1; // seconds
+// Fixed physics timestep. The simulation always advances in equal 1/60 s
+// steps via an accumulator, no matter how irregularly frames arrive (e.g.
+// when the radar warp or particles compete for the main thread), so physics
+// timing is identical at 30/60/144 Hz and under frame stalls. The tuning
+// constants below are per-frame-at-60fps values, which is exactly what a
+// 1/60 s step reproduces.
+const PHYSICS_DT = 1 / 60; // seconds per physics step
+// Cap on how much real time a single frame may contribute. If a frame takes
+// longer than this (deep stall), the excess is dropped instead of running a
+// huge catch-up burst — that would look like a teleport and risk the
+// "spiral of death" (each catch-up frame arriving even later).
+const MAX_FRAME_TIME = 0.1; // seconds
 
 const DONKEY_RUNNER = {
   canvas: null,
@@ -8890,6 +8897,7 @@ const DONKEY_RUNNER = {
   speedLines: [],
 
   lastFrameTime: 0,
+  accumulator: 0, // leftover real time (< PHYSICS_DT) awaiting the next physics step
   dpr: 1,
 
   init() {
@@ -9163,6 +9171,7 @@ const DONKEY_RUNNER = {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
       this.lastFrameTime = 0;
+      this.accumulator = 0;
       if (this.luckTimerStart != null) this.luckTimerStart = performance.now();
     });
   },
@@ -9645,6 +9654,7 @@ const DONKEY_RUNNER = {
     this.recordBreaking = false;
     this.nearMissActive = false;
     this.lastFrameTime = 0; // Reset so first frame after restart gets default deltaTime
+    this.accumulator = 0;    // No leftover real time from the previous run
 
     // Reset obstacle counts for the new game
     this.obstacleCounts = {
@@ -9734,11 +9744,20 @@ const DONKEY_RUNNER = {
 
     try {
       const now = performance.now();
-      const rawDelta = this.lastFrameTime > 0 ? (now - this.lastFrameTime) / 1000 : 1 / 60; // seconds
-      const deltaTime = Math.min(rawDelta, MAX_DELTA_TIME);
+      let frameTime = this.lastFrameTime > 0 ? (now - this.lastFrameTime) / 1000 : PHYSICS_DT;
       this.lastFrameTime = now;
+      if (frameTime > MAX_FRAME_TIME) frameTime = MAX_FRAME_TIME;
 
-      this.update(deltaTime);
+      // Fixed-timestep physics: advance the simulation in equal steps so
+      // timing is independent of frame rate and frame pacing (a co-tenant
+      // like the radar warp can make frames arrive late or irregular — the
+      // steps below stay uniform regardless).
+      this.accumulator += frameTime;
+      while (this.accumulator >= PHYSICS_DT) {
+        this.update(PHYSICS_DT);
+        this.accumulator -= PHYSICS_DT;
+        if (!this.gameRunning) break; // gameOver() fired inside update()
+      }
       this.draw();
     } catch (e) {
       console.warn('[donkey-runner] loop error:', e);
