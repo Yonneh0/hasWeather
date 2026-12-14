@@ -18,11 +18,13 @@
 
 The game operates on a single `loop()` function driven by `requestAnimationFrame`. Each frame:
 
-1. **Time delta calculation** — the elapsed time since the previous frame is computed as milliseconds, then normalized to seconds for consistent physics
+1. **Time delta calculation** — the elapsed time since the previous frame is computed as milliseconds, then normalized to seconds for consistent physics, and clamped to 50 ms so a stalled frame can't teleport the donkey or skip obstacles
 2. **Update** — all game state (position, obstacles, particles, luck meter) is updated based on deltaTime
 3. **Draw** — the canvas is cleared and everything is rendered
 
 The loop runs at approximately 60fps. All physics values are multiplied by `(deltaTime * 60)` to maintain consistent behavior regardless of frame rate.
+
+Browsers pause `requestAnimationFrame` while the tab is hidden. When the tab becomes visible again, the frame clock is rebased (and the luck-recharge clock frozen for the hidden span), so a backgrounded tab never fast-forwards the run — the game resumes exactly where it left off.
 
 ---
 
